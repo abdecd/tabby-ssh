@@ -19,7 +19,9 @@ sudo pacman -U ./dist/tabby-ssh-cli-0.1.0-1-x86_64.pkg.tar.zst
 sudo apt install ./dist/tabby-ssh-cli_0.1.0-1_amd64.deb
 ```
 
-To build from source, use `go build -o tssh .` (Go 1.24+; use `tssh.exe` on Windows). `make arch` and `make deb` generate Linux packages in `dist/`.
+On **Windows**, run `tabby-ssh-cli-0.1.0-windows-amd64.exe` or its `arm64` counterpart. SSH connections use `ssh.exe` on `PATH`.
+
+Build locally with `go build -o tssh .` (Go 1.24+; use `tssh.exe` on Windows). `make arch`, `make deb`, and `make windows` write their outputs to `dist/`.
 
 ## Use
 
@@ -30,10 +32,11 @@ tssh -v                # Unlock Tabby Vault or refresh its cache
 tssh -k                # Clear the current config's unlock cache
 ```
 
-Packages include Bash Tab completion. For fully encrypted configs, run `tssh -v` before completing profile names.
+Linux packages include Bash Tab completion. For fully encrypted configs, run `tssh -v` before completing profile names.
 
-- `tssh "Build server" --pw` shows the saved **SSH login password** on the terminal, not on stdout or in shell history. Terminal recordings and scrollback can still retain it.
-- `tssh "Build server" --no-password` skips the saved password. Use it on first connection to verify the host fingerprint.
-- The **Vault unlock passphrase** is cached in memory for 30 minutes by default. Use `export TSSH_CACHE_TTL=5m` to shorten it or `export TSSH_CACHE_TTL=0` to bypass the cache. Use `tssh -k` to remove an existing entry.
+- `tssh "Build server" --pw` shows the saved **SSH login password** in your terminal.
+- `tssh "Build server" --no-password` uses OpenSSH’s normal authentication.
+- On Windows, set `$env:TSSH_WINDOWS_ASKPASS = '1'` in PowerShell to try [automatic password entry](docs/usage.md#experimental-password-entry-on-windows).
+- The **Vault unlock passphrase** is cached in memory for 30 minutes by default. Set `TSSH_CACHE_TTL=5m` for a shorter cache or `TSSH_CACHE_TTL=0` to turn caching off for this command.
 
 [Setup, configuration, and compatibility](docs/usage.md) · [MIT License](LICENSE)

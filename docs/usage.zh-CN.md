@@ -4,12 +4,13 @@
 
 ## 打包与 Bash 补全
 
-`tssh` 是独立的配套工具，不是 Tabby 官方 SSH 客户端。运行需要系统 OpenSSH；编译需要 Go 1.24+，打包还需要 GNU Make：
+`tssh` 使用 OpenSSH。编译需要 Go 1.24+；以下构建目标使用 GNU Make：
 
 - **Arch Linux**：安装 `base-devel` 和包依赖后，在 `x86_64` 或 `aarch64` 系统上以普通用户运行 `make arch`。
 - **Debian / Ubuntu**：安装 `dpkg-deb`（由 `dpkg` 提供）后，运行 `make deb` 构建 `amd64` 和 `arm64` 两种包，也可用 `make deb-amd64` 或 `make deb-arm64` 单独构建。
+- **Windows**：运行 `make windows` 生成两个架构的 `.exe`，或用 `make windows-amd64` / `make windows-arm64` 单独构建。
 
-包输出到 `dist/`，安装 `/usr/bin/tssh` 和 Bash 补全。启用 `bash-completion` 后会按需加载补全。手动编译时，可把二进制放到 `PATH`，并运行 `source completions/tssh.bash` 为当前 Bash 启用补全。
+构建产物输出到 `dist/`。Linux 包安装 `/usr/bin/tssh` 和 Bash 补全。启用 `bash-completion` 后会按需加载补全。手动编译时，可把二进制放到 `PATH`，并运行 `source completions/tssh.bash` 为当前 Bash 启用补全。
 
 ## 配置
 
@@ -29,8 +30,20 @@
 - `tssh -v` 不连接 SSH 主机，只验证口令并刷新缓存时长。普通读取和 Tab 补全不续期。`TSSH_CACHE_TTL=5m tssh -v` 可应用新的时长；仅改设置不会缩短旧缓存。设为 `0` 时，`-v` 只验证，不读写缓存，补全也无法列出整份加密配置里的连接名。
 - `tssh -k --config /path/to/config.yaml` 清除指定配置的缓存。没有缓存也算成功，不会断开 SSH 或删除已保存的密码。
 - `--show-password` 仍是 `--pw` 的别名。密码仅显示在当前终端，但可能被滚动记录、日志或录屏保留。
-- 自动输入密码需要 Linux 或 macOS 上的 OpenSSH 8.4+，只支持 SSH `password` 认证，不替代 MFA 或键盘交互。OpenSSH 必须通过主机密钥检查才会发送密码。Windows 上需手动输入。
+- 自动输入密码需要 Linux 或 macOS 上的 OpenSSH 8.4+，只支持 SSH `password` 认证，不替代 MFA 或键盘交互。OpenSSH 必须通过主机密钥检查才会发送密码。Windows 默认手动输入，实验选项见下文。
 - 未使用 Vault 时，Linux 可用 `secret-tool` 读取已有钥匙串条目，不会修改它们。Debian / Ubuntu 上由 `libsecret-tools` 提供，Arch 上由 `libsecret` 提供。
+
+## Windows 实验性自动填密
+
+设置 `TSSH_WINDOWS_ASKPASS=1` 后，`tssh` 会尝试用 `PATH` 中的 `ssh.exe` 自动填密，包括 Git for Windows 自带的版本。在 PowerShell 用 `(Get-Command ssh.exe).Source` 查看当前选中的客户端。客户端须支持 `SSH_ASKPASS_REQUIRE=force` 并直接启动助手，密码来自 Tabby Vault 或连接配置。
+
+```powershell
+$env:TSSH_WINDOWS_ASKPASS = '1'
+.\tssh.exe 'Build server'
+Remove-Item Env:TSSH_WINDOWS_ASKPASS
+```
+
+尚待 Windows 实机验证。本地试用时，建议使用测试账号和已核对的主机密钥。验证新主机指纹或改用 OpenSSH 认证时，可用 `--no-password`。
 
 ## 兼容性
 

@@ -3,31 +3,21 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
-const (
-	sshAskpassSocketEnv = "TSSH_ASKPASS_SOCKET"
-	// OpenSSH askpass reads a single line into a 1024-byte buffer. Leave
-	// space for both the line terminator and the C string terminator.
-	sshAskpassMaxPassword = 1022
-	sshAskpassIOTimeout   = 3 * time.Second
-	sshAskpassLifetime    = 2 * time.Minute
-)
+const sshAskpassSocketEnv = "TSSH_ASKPASS_SOCKET"
 
 // launchSSHWithPassword accepts args from makeSSHArgs (trusted local SSH
 // configuration/executable) and consumes password, clearing its bytes on all
@@ -79,7 +69,7 @@ func launchSSHWithPassword(args []string, password []byte) (int, error) {
 
 	cmd := exec.Command(path, sshAskpassOptions(args)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = sshAskpassEnv(os.Environ(), helper, socket)
+	cmd.Env = sshAskpassEnv(os.Environ(), helper, sshAskpassSocketEnv, socket)
 	// Keep ssh in the foreground terminal's original process group (no
 	// detached session, PTY, or stdin pipe). The wrapper stays alive to serve
 	// askpass, and also forwards signals addressed to the wrapper directly.
@@ -118,74 +108,6 @@ func launchSSHWithPassword(args []string, password []byte) (int, error) {
 			return 1, fmt.Errorf("cannot wait for OpenSSH: %w", err)
 		}
 	}
-}
-
-func sshAskpassValidPassword(password []byte) bool {
-	return len(password) > 0 && len(password) <= sshAskpassMaxPassword && bytes.IndexAny(password, "\x00\r\n") < 0
-}
-
-func sshAskpassOptions(args []string) []string {
-	// OpenSSH uses the first obtained value for these options. Host key
-	// verification is enforced on this same connection before SSH userauth;
-	// don't reuse a master connection or allow DNS to implicitly trust a key.
-	// Running a nested SSH/ProxyCommand also makes askpass attribution unsafe.
-	return append([]string{
-		"-o", "StrictHostKeyChecking=yes",
-		"-o", "VerifyHostKeyDNS=no",
-		"-o", "ControlMaster=no",
-		"-o", "ControlPath=none",
-		"-o", "ProxyCommand=none",
-		"-o", "ProxyJump=none",
-		"-o", "CanonicalizeHostname=no",
-		// Older askpass-capable clients only provide -f on their command
-		// line, which makeSSHArgs does not use.
-		"-o", "IgnoreUnknown=ForkAfterAuthentication",
-		"-o", "ForkAfterAuthentication=no",
-		"-o", "BatchMode=no",
-		"-o", "PasswordAuthentication=yes",
-		"-o", "KbdInteractiveAuthentication=no",
-		"-o", "PreferredAuthentications=publickey,password",
-		"-o", "NumberOfPasswordPrompts=1",
-	}, args...)
-}
-
-func sshAskpassExpectedPrompt(args []string) (string, error) {
-	bad := errors.New("saved SSH password requires an explicit OpenSSH hostname and username")
-	sep := slices.Index(args, "--")
-	if sep < 0 || sep+1 >= len(args) {
-		return "", bad
-	}
-	host := args[sep+1]
-	userFlag := slices.Index(args[:sep], "-l")
-	hostOption := slices.Index(args[:sep], "HostName="+escapeSSHTokens(host))
-	if !validHost(host) || userFlag < 0 || userFlag+1 >= sep || !validUser(args[userFlag+1]) ||
-		hostOption < 1 || args[hostOption-1] != "-o" {
-		return "", bad
-	}
-	// OpenSSH lowercases ASCII hostname labels but preserves the spelling of
-	// numeric addresses (including case-sensitive IPv6 zone identifiers).
-	if _, err := netip.ParseAddr(host); err != nil {
-		host = strings.Map(func(r rune) rune {
-			if r >= 'A' && r <= 'Z' {
-				return r + ('a' - 'A')
-			}
-			return r
-		}, host)
-	}
-	return args[userFlag+1] + "@" + host + "'s password: ", nil
-}
-
-func sshAskpassEnv(parent []string, helper, socket string) []string {
-	env := make([]string, 0, len(parent)+3)
-	for _, entry := range parent {
-		name, _, _ := strings.Cut(entry, "=")
-		switch name {
-		case sshAskpassSocketEnv, "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SSH_ASKPASS_PROMPT":
-			continue
-		}
-		env = append(env, entry)
-	}
-	return append(env, sshAskpassSocketEnv+"="+socket, "SSH_ASKPASS="+helper, "SSH_ASKPASS_REQUIRE=force")
 }
 
 func serveSSHAskpass(listener *net.UnixListener, sshPID int, prompt string, password []byte) {

@@ -171,7 +171,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 				return code
 			}
 			clear(password)
-			fmt.Fprintln(stderr, "tssh: automatic password entry unavailable on this platform; using normal SSH authentication")
+			fmt.Fprintln(stderr, "tssh: automatic password entry unavailable; using normal SSH authentication")
 		} else if !errors.Is(err, tabby.ErrNoPassword) {
 			fmt.Fprintln(stderr, "tssh: saved SSH password unavailable:", err)
 		}
