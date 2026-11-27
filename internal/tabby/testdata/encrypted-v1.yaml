@@ -1,0 +1,12 @@
+# Generated from synthetic input with Node's crypto module, using
+# Tabby vault v1 parameters and a fixed salt/IV only for this test fixture.
+# Passphrase: synthetic-passphrase-测试
+encrypted: true
+vault:
+  version: 1
+  keySalt: '0123456789abcdef'
+  iv: '0123456789abcdef0123456789abcdef'
+  contents: NlyJHT/xOO1JCP+wA/nqkOMYN7C79QtiVwTbAbB1eL0no940MmHn/zjJEmIN1BsR49Gb7CMzex8CKs7ivBJZ/WzjsiAHxNPVW9P1u9bvfeZ9/CvKV88OtFql/8f6vlKPuFQe+jg6/dnE9WP8jMv28ccTlv0XtWWyS1sp2KB3QNNVhbk7j6mkXLxRY5SCvdH3y2hyqq0Ix6JhwCWO50spW7Lh5gVxMdRDifTTHRuN4FIgIldo29pwj++9wU2uQ7fI9kGjVpDKPDySpT18e0H1Td+gO96/yVfEVXoe+4rg+bkMnpZ0tMpIrGRRXsA/zipdmTKMwi+OZbVH3b9MPYKNZ7UR0ZmxXqtfIKYa29Tr0uDsK94AtFPyxpIgdzyZNMpf+GgirPVF5zE7HY6Y2wDfJa4/GLGK78vPl4mC18f693f546YpJFYah26S+ArdcNEeMHcy4khEu2LVqzv6/yxZACWE744LimJ6MfT6eLR9AUQ7epsaUqVgFtE7KNdOEWCc92GdHJGR3V+YnQNVCD63kLSj0VdYfBqeedJuHKDUm+hZIIpclcoOBQ3Mbdv4MUl7DruJj7hbM/61Up/ZvqxqXnC5EpY8uIsPm2TByDKAF8CxEvO1WtZZEylP8qqtw+mDAXLBBnAi/XAO3WOBQceyQefzAUsN1USDJcAYkMHL7RdPsZ7NOX0F3lswSCG0zJBVvlilEFlC+pcN3JnAW6cSpw==
+profiles:
+  - type: ssh
+    name: Ignore unencrypted outer profiles

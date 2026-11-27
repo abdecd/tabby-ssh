@@ -1,0 +1,71 @@
+version: 8
+encrypted: false
+# An unencrypted config can still have a vault for credentials only. Its
+# metadata is deliberately invalid; it shouldn't even be inspected.
+vault:
+  version: not-used
+  contents: IGNORE-STORED-VAULT
+profileDefaults:
+  local: DO-NOT-PARSE
+  ssh:
+    options:
+      user: global-user
+      port: 2222
+      privateKeys: [global-key, global-extra]
+      agentForward: true
+      httpProxyHost: inherited-proxy.example.test
+      httpProxyPort: 3128
+groups:
+  - id: parent-id
+    name: Parent
+    defaults:
+      ssh:
+        options:
+          host: unused-parent.example.test
+          jumpHost: never-inherit-parent
+  - id: group-id
+    name: Production
+    parentGroupId: parent-id
+    defaults:
+      ssh:
+        options:
+          user: group-user
+          host: group.example.test
+          privateKeys: [group-key]
+          socksProxyHost: group-proxy.example.test
+          socksProxyPort: 1081
+profiles:
+  - type: local
+    options: DO-NOT-PARSE
+  - type: ssh
+    id: ssh:custom:example
+    name: Example
+    group: group-id
+    options:
+      port: '2200'
+      privateKeys: [file://~/.ssh/id_example, 'vault://example-reference']
+      httpProxyHost: null
+      httpProxyPort: null
+      socksProxyHost: ''
+      socksProxyPort: 0
+      agentForward: false
+      x11: true
+      auth: publicKey
+      password: IGNORE-OPTION-PASSWORD
+      forwardedPorts: [{ type: Local, host: localhost, port: 1234 }]
+      scripts: [{ script: IGNORE-LOGIN-SCRIPT }]
+  - type: ssh
+    name: From group
+    group: group-id
+  - type: ssh
+    name: No such group
+    group: missing-group-id
+    options:
+      privateKeys: []
+      proxyCommand: fake-proxy-command
+      jumpHost: jump-profile-id
+  - type: ssh
+    name: More global defaults
+    options:
+      host: direct.example.test
+      port: null
