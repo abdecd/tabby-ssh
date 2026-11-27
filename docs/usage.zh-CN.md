@@ -1,0 +1,39 @@
+# tssh 使用参考
+
+[返回 README](../README.zh-CN.md) · [English](usage.md)
+
+## 打包与 Bash 补全
+
+`tssh` 是独立的配套工具，不是 Tabby 官方 SSH 客户端。运行需要系统 OpenSSH；编译需要 Go 1.24+，打包还需要 GNU Make：
+
+- **Arch Linux**：安装 `base-devel` 和包依赖后，在 `x86_64` 或 `aarch64` 系统上以普通用户运行 `make arch`。
+- **Debian / Ubuntu**：安装 `dpkg-deb`（由 `dpkg` 提供）后，运行 `make deb` 构建 `amd64` 和 `arm64` 两种包，也可用 `make deb-amd64` 或 `make deb-arm64` 单独构建。
+
+包输出到 `dist/`，安装 `/usr/bin/tssh` 和 Bash 补全。启用 `bash-completion` 后会按需加载补全。手动编译时，可把二进制放到 `PATH`，并运行 `source completions/tssh.bash` 为当前 Bash 启用补全。
+
+## 配置
+
+| 平台 | Tabby 配置文件 |
+| --- | --- |
+| Linux | `$XDG_CONFIG_HOME/tabby/config.yaml`，默认 `~/.config/tabby/config.yaml` |
+| macOS | `~/Library/Application Support/tabby/config.yaml` |
+| Windows | `%APPDATA%\tabby\config.yaml` |
+
+可用 `tssh --config /path/to/config.yaml --list` 指定文件，或用 `TABBY_CONFIG_DIRECTORY` 指定目录。选项可放在连接名前后；如果名称以 `-` 开头，用 `tssh -- '-dev'`。
+
+`--list` 把连接名写到标准输出，不写入命令历史，但终端滚动记录和会话日志可能保留它。手动输入或补全为命令参数的连接名则可能进入命令历史。
+
+## Vault 与密码
+
+- 支持整份配置加密，也支持单独的凭据 Vault（Vault v1）。解锁口令不回显，`tssh` 不写入磁盘或系统钥匙串。同一系统用户下的其他进程可能访问内存缓存。
+- `tssh -v` 不连接 SSH 主机，只验证口令并刷新缓存时长。普通读取和 Tab 补全不续期。`TSSH_CACHE_TTL=5m tssh -v` 可应用新的时长；仅改设置不会缩短旧缓存。设为 `0` 时，`-v` 只验证，不读写缓存，补全也无法列出整份加密配置里的连接名。
+- `tssh -k --config /path/to/config.yaml` 清除指定配置的缓存。没有缓存也算成功，不会断开 SSH 或删除已保存的密码。
+- `--show-password` 仍是 `--pw` 的别名。密码仅显示在当前终端，但可能被滚动记录、日志或录屏保留。
+- 自动输入密码需要 Linux 或 macOS 上的 OpenSSH 8.4+，只支持 SSH `password` 认证，不替代 MFA 或键盘交互。OpenSSH 必须通过主机密钥检查才会发送密码。Windows 上需手动输入。
+- 未使用 Vault 时，Linux 可用 `secret-tool` 读取已有钥匙串条目，不会修改它们。Debian / Ubuntu 上由 `libsecret-tools` 提供，Arch 上由 `libsecret` 提供。
+
+## 兼容性
+
+`tssh` 使用保存的主机、端口、用户名和本地私钥路径。遇到 Tabby 跳板机、代理或 Vault 内置私钥时会拒绝连接，不会绕过这些设置，也不导入 Tabby 的端口转发或登录脚本。
+
+上游参考：[SSH 配置](https://github.com/Eugeny/tabby/blob/master/tabby-ssh/src/profiles.ts) · [Vault v1](https://github.com/Eugeny/tabby/blob/master/tabby-core/src/services/vault.service.ts)
