@@ -36,16 +36,22 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	fs.SetOutput(stderr)
 	list := fs.Bool("list", false, "list saved Tabby SSH profiles")
 	show := fs.Bool("show-password", false, "show the selected profile password in the terminal")
+	fs.BoolVar(show, "pw", false, "alias for --show-password")
+	validate := fs.Bool("v", false, "validate and cache the Tabby Vault unlock passphrase without connecting")
 	noPassword := fs.Bool("no-password", false, "do not use a saved SSH password")
 	path := fs.String("config", "", "use a specific Tabby config.yaml")
 	fs.Usage = func() { printUsage(stderr) }
-	if err := fs.Parse(args); err != nil {
+	options, profilesArgs := splitArgs(args)
+	if err := fs.Parse(options); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	if (*list && (fs.NArg() != 0 || *show || *noPassword)) || (*show && *noPassword) || (!*list && (fs.NArg() != 1 || fs.Arg(0) == "")) {
+	standalone := *list || *validate
+	if (*list && *validate) || (*show && *noPassword) ||
+		(standalone && (len(profilesArgs) != 0 || *show || *noPassword)) ||
+		(!standalone && (len(profilesArgs) != 1 || profilesArgs[0] == "")) {
 		fs.Usage()
 		return 2
 	}
@@ -68,6 +74,12 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	// Aliases of the same file should share the same in-memory unlock entry.
 	if resolved, err := filepath.EvalSymlinks(file); err == nil {
 		file = resolved
+	}
+	if *validate {
+		if err := validateUnlock(file, stdin, stderr); err != nil {
+			return fail(err)
+		}
+		return 0
 	}
 	var outputTerminal *os.File
 	if *show {
@@ -107,7 +119,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		}
 		return 0
 	}
-	p, err := findNamedProfile(named, fs.Arg(0))
+	p, err := findNamedProfile(named, profilesArgs[0])
 	if err != nil {
 		return fail(err)
 	}
@@ -160,21 +172,44 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	return code
 }
 
+// splitArgs allows options on either side of the only positional argument.
+// An explicit -- still makes all subsequent arguments literal profile names.
+func splitArgs(args []string) (options, profiles []string) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return options, append(profiles, args[i+1:]...)
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			profiles = append(profiles, arg)
+			continue
+		}
+		options = append(options, arg)
+		if (arg == "--config" || arg == "-config") && i+1 < len(args) {
+			i++
+			options = append(options, args[i])
+		}
+	}
+	return options, profiles
+}
+
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `Usage:
   tssh [--config PATH] --list
   tssh [--config PATH] [--no-password] [--] PROFILE
-  tssh [--config PATH] --show-password [--] PROFILE
+  tssh [--config PATH] --pw [--] PROFILE
+  tssh [--config PATH] -v
 
-List or connect to saved Tabby SSH profiles. Connections run in this terminal
-using OpenSSH. Encrypted Tabby configs may prompt for the unlock passphrase.`)
+--pw (alias: --show-password) displays the saved SSH password in the terminal.
+-v validates and caches the Tabby Vault unlock passphrase without connecting.
+Options can also follow PROFILE, unless they follow the -- separator.`)
 }
 
 func readProfiles(doc *tabby.Document, path string, stdin *os.File, stderr io.Writer, passphrase *[]byte) ([]tabby.Profile, error) {
 	if !doc.Encrypted() {
 		return doc.Profiles(nil)
 	}
-	return withUnlock(path, stdin, stderr, func(pass []byte) ([]tabby.Profile, error) {
+	return withUnlock(path, stdin, stderr, false, func(pass []byte) ([]tabby.Profile, error) {
 		profiles, err := doc.Profiles(pass)
 		if err == nil && passphrase != nil {
 			*passphrase = append([]byte(nil), pass...)
@@ -183,9 +218,31 @@ func readProfiles(doc *tabby.Document, path string, stdin *os.File, stderr io.Wr
 	})
 }
 
-func withUnlock(path string, stdin *os.File, stderr io.Writer, read func([]byte) ([]tabby.Profile, error)) ([]tabby.Profile, error) {
+func validateUnlock(path string, stdin *os.File, stderr io.Writer) error {
+	doc, err := tabby.LoadForUnlock(path)
+	if err != nil {
+		return err
+	}
+	required, err := doc.UnlockRequired()
+	if err != nil {
+		return err
+	}
+	if !required {
+		fmt.Fprintln(stderr, "tssh: no encrypted Tabby Vault; no unlock needed")
+		return nil
+	}
+	_, err = withUnlock(path, stdin, stderr, true, func(pass []byte) ([]tabby.Profile, error) {
+		return nil, doc.ValidatePassphrase(pass)
+	})
+	return err
+}
+
+func withUnlock(path string, stdin *os.File, stderr io.Writer, refresh bool, read func([]byte) ([]tabby.Profile, error)) ([]tabby.Profile, error) {
 	if cached, err := unlockagent.Lookup(path); err == nil {
 		profiles, err := read(cached)
+		if err == nil && refresh && unlockagent.Store(path, cached) != nil {
+			err = errors.New("could not refresh the in-memory unlock cache")
+		}
 		clear(cached)
 		if !errors.Is(err, tabby.ErrBadPassphrase) {
 			return profiles, err
@@ -218,7 +275,11 @@ func withUnlock(path string, stdin *os.File, stderr io.Writer, read func([]byte)
 			continue
 		}
 		if err == nil && unlockagent.Store(path, passphrase) != nil {
-			fmt.Fprintln(stderr, "tssh: could not start or update the in-memory unlock cache; continuing without it")
+			if refresh {
+				err = errors.New("could not start or update the in-memory unlock cache")
+			} else {
+				fmt.Fprintln(stderr, "tssh: could not start or update the in-memory unlock cache; continuing without it")
+			}
 		}
 		clear(passphrase)
 		return profiles, err

@@ -61,6 +61,11 @@ expect_reply() {
         die "completion for $*: expected '$expected', got '${COMPREPLY[*]}'"
 }
 expect_reply '--show-password' '--show'
+expect_reply '--pw' '--p'
+expect_reply '--pw' 'Build\ server' --p
+expect_reply '--pw' Team : dev --p
+expect_reply '-v' '-v'
+expect_reply 'Build\ server' --pw Bu
 expect_reply '--no-password' '--no-p'
 expect_reply 'Build\ server' --show-password Bu
 expect_reply 'Build\ server' --no-password Bu
@@ -70,6 +75,10 @@ expect_reply 'Alternate\ host' --show-password --config = "\"$config\"" A
 expect_reply 'Alternate\ host' --config "\"$config\"" --no-password A
 expect_reply 'Build\ server' --no-password = true Bu
 COMP_WORDS=(tssh --list '')
+COMP_CWORD=2
+_tssh_completion
+[[ ${#COMPREPLY[@]} == 0 && ! -e $BAD_TSSH_CALLS ]]
+COMP_WORDS=(tssh -v '')
 COMP_CWORD=2
 _tssh_completion
 [[ ${#COMPREPLY[@]} == 0 && ! -e $BAD_TSSH_CALLS ]]

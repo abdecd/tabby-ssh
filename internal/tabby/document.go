@@ -41,13 +41,17 @@ func DefaultPath() (string, error) {
 
 // Load reads and validates a config or, for encrypted configs, the outer
 // vault metadata. It neither decrypts the vault nor modifies the file.
-func Load(path string) (*Document, error) { return load(path, false) }
+func Load(path string) (*Document, error) { return load(path, false, false) }
 
 // LoadForPassword also prepares credentials for an explicit lookup. Use Load
 // instead for listing and when saved passwords are not wanted.
-func LoadForPassword(path string) (*Document, error) { return load(path, true) }
+func LoadForPassword(path string) (*Document, error) { return load(path, true, true) }
 
-func load(path string, credentials bool) (*Document, error) {
+// LoadForUnlock includes a separate credentials vault, but does not retain
+// inline SSH passwords from the profile list.
+func LoadForUnlock(path string) (*Document, error) { return load(path, false, true) }
+
+func load(path string, credentials, includeVault bool) (*Document, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read Tabby config: %w", err)
@@ -85,14 +89,14 @@ func load(path string, credentials bool) (*Document, error) {
 	doc := &Document{}
 	if credentials {
 		doc.plain, err = parseProfilesWithPasswords(&root, &doc.inline)
-		if !isNull(&envelope.Vault) {
-			doc.vault, doc.vaultErr = parseVault(&envelope.Vault)
-		}
 	} else {
 		doc.plain, err = parseProfiles(&root)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if includeVault && !isNull(&envelope.Vault) {
+		doc.vault, doc.vaultErr = parseVault(&envelope.Vault)
 	}
 	return doc, nil
 }
@@ -100,6 +104,31 @@ func load(path string, credentials bool) (*Document, error) {
 // Encrypted reports whether the config, rather than only saved credentials,
 // is encrypted. A vault can be present even when this returns false.
 func (d *Document) Encrypted() bool { return d.locked }
+
+// UnlockRequired reports whether this document has a Vault to unlock and
+// rejects malformed Vault metadata before prompting for a passphrase.
+func (d *Document) UnlockRequired() (bool, error) { return d.vault != nil, d.vaultErr }
+
+// ValidatePassphrase checks a Vault passphrase without returning any secrets.
+func (d *Document) ValidatePassphrase(passphrase []byte) error {
+	if d.vaultErr != nil {
+		return d.vaultErr
+	}
+	if d.vault == nil {
+		return nil
+	}
+	if d.locked {
+		_, err := d.Profiles(passphrase)
+		return err
+	}
+	return d.vault.open(passphrase, func(data []byte) error {
+		// open already validates JSON; a Tabby credentials Vault is an object.
+		if bytes.TrimSpace(data)[0] != '{' {
+			return errors.New("invalid Tabby vault data")
+		}
+		return nil
+	})
+}
 
 // Profiles returns saved SSH profiles with their effective options. It ignores
 // passphrase for plain configs and neither modifies nor retains the passphrase

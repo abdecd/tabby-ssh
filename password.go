@@ -26,7 +26,7 @@ func readSavedPassword(doc *tabby.Document, path string, p *namedProfile, passph
 	}
 	if doc.PasswordNeedsUnlock(p.index) {
 		var password []byte
-		_, err := withUnlock(path, stdin, stderr, func(pass []byte) ([]tabby.Profile, error) {
+		_, err := withUnlock(path, stdin, stderr, false, func(pass []byte) ([]tabby.Profile, error) {
 			var err error
 			password, err = doc.Password(p.index, user, pass)
 			// A valid vault without a password still counts as a successful unlock.

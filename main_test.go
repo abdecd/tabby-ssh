@@ -53,7 +53,7 @@ func TestListAndConnect(t *testing.T) {
 		t.Fatalf("ambiguous selector exit %d: %s", code, diagnostics.String())
 	}
 	called := false
-	if code := run([]string{"--config", path, "--no-password", "Build server"}, nil, &out, &diagnostics, func(args []string) (int, error) {
+	if code := run([]string{"Build server", "--no-password", "--config", path}, nil, &out, &diagnostics, func(args []string) (int, error) {
 		called = true
 		want := []string{"-o", "HostName=build.example.test", "-p", "2222", "-l", "builder", "--", "build.example.test"}
 		if !reflect.DeepEqual(args, want) {
@@ -152,5 +152,66 @@ func TestRejectUnsafeOrUnsupportedProfiles(t *testing.T) {
 				t.Fatal("expected rejected profile")
 			}
 		})
+	}
+}
+
+func TestSplitArgs(t *testing.T) {
+	for _, tc := range []struct {
+		name                     string
+		args, options, positions []string
+	}{
+		{"flag after profile", []string{"Build server", "--pw"}, []string{"--pw"}, []string{"Build server"}},
+		{"alias before profile", []string{"--show-password", "Build server"}, []string{"--show-password"}, []string{"Build server"}},
+		{"config after profile", []string{"Build server", "--config", "file name", "--pw"}, []string{"--config", "file name", "--pw"}, []string{"Build server"}},
+		{"config value is not an option", []string{"-config", "--pw", "Build server"}, []string{"-config", "--pw"}, []string{"Build server"}},
+		{"inline assignment", []string{"Build server", "--config=file name", "--pw=true"}, []string{"--config=file name", "--pw=true"}, []string{"Build server"}},
+		{"literal profile name", []string{"--pw", "--", "-v"}, []string{"--pw"}, []string{"-v"}},
+		{"separator after profile", []string{"dev", "--", "--pw"}, nil, []string{"dev", "--pw"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			options, positions := splitArgs(tc.args)
+			if !reflect.DeepEqual(options, tc.options) || !reflect.DeepEqual(positions, tc.positions) {
+				t.Fatalf("got %q, %q; want %q, %q", options, positions, tc.options, tc.positions)
+			}
+		})
+	}
+}
+
+func TestValidateUnlockCLI(t *testing.T) {
+	launch := func([]string) (int, error) {
+		t.Fatal("-v called ssh")
+		return 0, nil
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(exampleConfig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	encryptedPath := filepath.Join(t.TempDir(), "config.yaml")
+	contents, err := os.ReadFile(filepath.Join("internal", "tabby", "testdata", "encrypted-v1.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(encryptedPath, contents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		code int
+		msg  string
+	}{
+		{[]string{"-v", "--config", path}, 0, "no encrypted Tabby Vault"},
+		{[]string{"-v", "--config", encryptedPath}, 1, "no interactive input terminal"},
+		{[]string{"-v", "--list"}, 2, "Usage:"},
+		{[]string{"dev", "-v"}, 2, "Usage:"},
+		{[]string{"-v", "--pw"}, 2, "Usage:"},
+		{[]string{"-v", "--no-password"}, 2, "Usage:"},
+		{[]string{"dev", "--pw", "--no-password"}, 2, "Usage:"},
+		{[]string{"dev", "--config"}, 2, "needs an argument"},
+	} {
+		var out, errOut bytes.Buffer
+		code := run(tc.args, nil, &out, &errOut, launch)
+		if code != tc.code || out.Len() != 0 || !strings.Contains(errOut.String(), tc.msg) {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q", tc.args, code, out.String(), errOut.String())
+		}
 	}
 }

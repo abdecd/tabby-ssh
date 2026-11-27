@@ -4,7 +4,7 @@ _tssh_completion() {
     local command_name=${COMP_WORDS[0]}
     local -a matches=()
     local -a config=()
-    local i literal=0 wants_profile=0
+    local i j literal=0 wants_profile=0 has_profile=0
     COMPREPLY=()
 
     for ((i = 1; i < COMP_CWORD; i++)); do
@@ -26,8 +26,8 @@ _tssh_completion() {
                 config=(--config "$(_tssh_unquote_path "${COMP_WORDS[i]}")")
                 ;;
             --config=*|-config=*) config=(--config "$(_tssh_unquote_path "${word#*=}")") ;;
-            --show-password|-show-password|--no-password|-no-password|\
-            --show-password=*|-show-password=*|--no-password=*|-no-password=*)
+            --pw|-pw|--show-password|-show-password|--no-password|-no-password|\
+            --pw=*|-pw=*|--show-password=*|-show-password=*|--no-password=*|-no-password=*)
                 wants_profile=1
                 # With the default COMP_WORDBREAKS, a Go bool assignment can
                 # arrive in three pieces: flag, '=', and value.
@@ -36,16 +36,30 @@ _tssh_completion() {
                     ((i += 2))
                 fi
                 ;;
-            --list|-list|--help|-help|-h) return 0 ;;
+            --list|-list|-v|--v|--help|-help|-h) return 0 ;;
             --) literal=1; ((i++)); break ;;
-            *) break ;;
+            -?*) return 0 ;;
+            *)
+                ((has_profile == 0)) || return 0
+                # Walk a complete profile, including Readline's : or = splits,
+                # so options and --config values can be completed after it.
+                j=$i
+                while [[ ${COMP_WORDS[j + 1]} == : || ${COMP_WORDS[j + 1]} == = ]]; do
+                    ((j + 2 < COMP_CWORD)) || break 2
+                    ((j += 2))
+                done
+                i=$j
+                has_profile=1
+                ;;
         esac
     done
 
     # Readline splits an unquoted name at : and =. Reassemble its prefix
     # for matching, but replace only the part after the last word break.
+    if ((has_profile && literal)); then
+        return 0
+    fi
     if ((i < COMP_CWORD)) || [[ $cur == : || $cur == = ]]; then
-        local j
         if [[ $cur == : || $cur == = ]]; then
             cur=
         fi
@@ -66,10 +80,13 @@ _tssh_completion() {
         _tssh_config_completion "${cur#*=}"
         return 0
     fi
-    if ((!literal)) && [[ $cur == -* ]]; then
+    if ((!literal)) && { [[ $cur == -* ]] || ((has_profile)); }; then
         local -a flags=(--config --help)
         if ((!wants_profile)); then
-            flags=(--list --config --help --show-password --no-password)
+            flags+=(--pw --show-password --no-password)
+            if ((!has_profile)); then
+                flags+=(--list -v)
+            fi
         fi
         for word in "${flags[@]}"; do
             if [[ $word == "$cur"* ]]; then

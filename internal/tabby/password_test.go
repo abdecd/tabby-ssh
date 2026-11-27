@@ -55,6 +55,37 @@ func TestPasswordsFromVault(t *testing.T) {
 	}
 }
 
+func TestValidatePassphrase(t *testing.T) {
+	passphrase := []byte("test-fixture-unlock-only")
+	full := makePasswordFixture(t, passphrase, `{"config":`+passwordFixtureProfiles+`,"secrets":`+passwordFixtureSecrets+`}`)
+	separate := strings.TrimPrefix(makePasswordFixture(t, passphrase, `{"secrets":`+passwordFixtureSecrets+`}`), "encrypted: true\n")
+	for _, contents := range []string{full, "profiles: []\n" + separate} {
+		doc, err := LoadForUnlock(writeConfig(t, contents))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if needed, err := doc.UnlockRequired(); !needed || err != nil {
+			t.Fatalf("UnlockRequired: %t, %v", needed, err)
+		}
+		if err := doc.ValidatePassphrase([]byte("wrong")); !errors.Is(err, ErrBadPassphrase) {
+			t.Fatalf("wrong passphrase: %v", err)
+		}
+		if err := doc.ValidatePassphrase(passphrase); err != nil {
+			t.Fatal(err)
+		}
+		if len(doc.inline) > 0 {
+			t.Fatal("validation-only load retained inline SSH passwords")
+		}
+	}
+	doc, err := LoadForUnlock(writeConfig(t, "profiles: []\nvault: {version: 2}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := doc.UnlockRequired(); err == nil {
+		t.Fatal("malformed credentials vault was silently skipped")
+	}
+}
+
 func TestInlinePasswordsAreSeparateFromProfiles(t *testing.T) {
 	file := writeConfig(t, `
 profileDefaults:
