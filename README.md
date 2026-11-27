@@ -1,51 +1,88 @@
-# tssh
+<p align="center">
+  <img src="docs/assets/readme-banner.svg" alt="tssh: Tabby SSH profiles in your shell">
+</p>
 
-用系统 OpenSSH 连接 Tabby 里保存的 SSH 主机。`tssh` 以只读方式加载本机的配置，支持明文配置和加密的 Vault v1。
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-## 快速开始
+<p align="center">
+  <a href="#quick-start">Quick start</a> · <a href="#installation">Installation</a> · <a href="#vault-and-passwords">Vault and passwords</a> · <a href="#configuration-and-compatibility">Configuration and compatibility</a>
+</p>
 
-需要 Go 1.24+ 和 OpenSSH 客户端。在项目目录运行以下命令，用列表中的连接名替换 `dev`。
+---
 
-```sh
-go build -o tssh .
-./tssh --list
-./tssh dev
+`tssh` connects to saved [Tabby](https://tabby.sh/) SSH profiles using system OpenSSH. **It reads the live configuration without launching Tabby, exporting profiles, or changing `~/.ssh/config`.** It is an independent companion CLI, not Tabby's official SSH client.
+
+- **Profile names and Tab completion:** connect by name and find saved hosts from Bash.
+- **Vault v1:** supports encrypted configurations and separate credentials vaults. Unlock ahead of time with `tssh -v`.
+- **Saved SSH passwords:** use them with OpenSSH or display one in the current terminal with `--pw`.
+
+## Quick start
+
+```bash
+tssh --list                         # List profile names
+tssh "Build server"                 # Connect to a saved host
+tssh "Build server" --no-password   # Skip the saved password; let OpenSSH authenticate
 ```
 
-Windows 上用 `go build -o tssh.exe .` 编译，再运行 `.\tssh.exe --list`。把二进制放到 `PATH` 中的目录后，可直接用 `tssh`。
+Replace `Build server` with a name from `--list`. Options can go before or after the profile name. If the name starts with `-`, use `tssh -- '-dev'` to treat it literally.
 
-## Linux 安装
+## Installation
 
-安装包生成在 `dist/`，包含 `tssh` 和 Bash 补全。以下用 x86_64 为例，ARM64 请选对应架构的包。
+### Linux packages
 
-| 发行版          | 打包                                | 安装                                                             |
-| --------------- | ----------------------------------- | ---------------------------------------------------------------- |
-| Arch / CachyOS  | `make arch`（需 `base-devel`）      | `sudo pacman -U ./dist/tabby-ssh-cli-0.1.0-1-x86_64.pkg.tar.zst` |
-| Debian / Ubuntu | `make deb`（需 Make 和 `dpkg-deb`） | `sudo apt install ./dist/tabby-ssh-cli_0.1.0-1_amd64.deb`        |
+Installing a built package does not require Go. Both package formats include `/usr/bin/tssh` and Bash completion. Choose the target architecture (`x86_64` is `amd64` on Debian, and `aarch64` is `arm64`). These examples use x86_64:
 
-源码构建后，可在 Bash 里运行 `source completions/tssh.bash`，输入 `./tssh ` 再按 Tab。
+| Platform | Install command (from the project directory) |
+| --- | --- |
+| Arch Linux / CachyOS | `sudo pacman -U ./dist/tabby-ssh-cli-0.1.0-1-x86_64.pkg.tar.zst` |
+| Debian / Ubuntu | `sudo apt install ./dist/tabby-ssh-cli_0.1.0-1_amd64.deb` |
 
-## 配置与密码
+Building packages requires Go 1.24+ and GNU Make. Packages are written to `dist/`:
 
-| 系统    | 默认配置文件                                                               |
-| ------- | -------------------------------------------------------------------------- |
-| Linux   | `$XDG_CONFIG_HOME/tabby/config.yaml`（默认 `~/.config/tabby/config.yaml`） |
-| macOS   | `~/Library/Application Support/tabby/config.yaml`                          |
-| Windows | `%APPDATA%\tabby\config.yaml`                                              |
+- **Arch:** install `base-devel` and the package dependencies, then run `make arch` as a regular user. It builds for the current `x86_64` or `aarch64` system.
+- **Debian:** install `dpkg-deb` (provided by `dpkg`), then run `make deb` for both `amd64` and `arm64`. Use `make deb-amd64` or `make deb-arm64` to build only one.
 
-用 `tssh --config /path/to/config.yaml --list` 指定配置文件，或用 `TABBY_CONFIG_DIRECTORY` 指定目录。
+With `bash-completion` enabled, Bash loads the packaged completion on demand. Run `tssh -v` first if the configuration is encrypted; completion never prompts for a passphrase.
 
-加密配置需输入 Tabby Vault 解锁口令。`tssh -v` 可提前验证口令并刷新 30 分钟的内存缓存，不连接 SSH 主机，也不显示或验证远程登录密码。普通读取（包括 Bash 补全）不会延长缓存有效期。同一系统用户下的进程可能访问缓存。
+### Build from source
 
-- `tssh --no-password dev` 交给 OpenSSH 认证。首次连接请用此方式核对主机指纹。
-- `tssh --pw dev` 或 `tssh dev --pw` 在终端显示已保存的 SSH 登录密码。旧写法 `--show-password` 仍可用。密码不进入命令历史或标准输出，但终端日志或录屏可能记录明文。
+Requires Go 1.24+ and a system OpenSSH client. On Linux or macOS:
 
-选项可放在连接名前或后。连接名以 `-` 开头时，用 `tssh --pw -- '-dev'`；`--` 后只解析字面连接名。
+```bash
+go build -o tssh .
+./tssh --list
+source completions/tssh.bash  # Optional: enable Bash completion for ./tssh and tssh
+```
 
-自动输入密码需要 Linux 或 macOS 上的 OpenSSH 8.4+，适用于 SSH `password` 认证。未启用 Vault 时，Linux 可用 `secret-tool` 读取系统钥匙串（Debian / Ubuntu 安装 `libsecret-tools`）。
+On Windows, run `go build -o tssh.exe .` followed by `./tssh.exe --list`. Put the executable in a directory on your `PATH` to run `tssh` from anywhere.
 
-## 兼容性
+## Vault and passwords
 
-使用 Tabby 保存的主机、端口、用户名和本地私钥路径。目标连接配置了跳板机、代理或 Vault 内置私钥时，`tssh` 会拒绝连接。Tabby 的端口转发和登录脚本需另外配置。
+| Command | What it does |
+| --- | --- |
+| `tssh -v` | Validates the **Tabby Vault passphrase** without contacting the remote host. If the cache is valid, there is no prompt. |
+| `tssh --pw "Build server"` | Shows the saved **SSH login password** in the current terminal. `tssh "Build server" --pw` also works, and `--show-password` remains an alias. |
+| `tssh --no-password "Build server"` | Skips the saved SSH password and lets OpenSSH authenticate normally. |
 
-配置兼容参考 Tabby 上游。 [SSH 配置](https://github.com/Eugeny/tabby/blob/master/tabby-ssh/src/profiles.ts) · [Vault v1](https://github.com/Eugeny/tabby/blob/master/tabby-core/src/services/vault.service.ts)
+- The Vault passphrase is entered without echo and cached in memory for 30 minutes, never written to disk or the system keyring. `-v` refreshes the cache; ordinary reads do not. Other processes running as the same OS user may access it.
+- `--pw` keeps the password out of stdout and shell history. **Terminal scrollback, logging, and screen recordings can still capture it**.
+- Automatic password entry requires OpenSSH 8.4+ on Linux or macOS and supports SSH `password` authentication only, not MFA or keyboard-interactive authentication. OpenSSH must accept the host key before the password is sent. On first connection, use `--no-password` and verify the fingerprint.
+- Without a Vault, Linux can use `secret-tool` to look up existing Tabby keyring entries without modifying them. Install `libsecret-tools` on Debian / Ubuntu or `libsecret` on Arch.
+
+## Configuration and compatibility
+
+| Platform | Default Tabby configuration |
+| --- | --- |
+| Linux | `$XDG_CONFIG_HOME/tabby/config.yaml` (defaults to `~/.config/tabby/config.yaml`) |
+| macOS | `~/Library/Application Support/tabby/config.yaml` |
+| Windows | `%APPDATA%\tabby\config.yaml` |
+
+Use `tssh --config /path/to/config.yaml --list` to select a file, or set `TABBY_CONFIG_DIRECTORY` to select a directory. `tssh` reads the host, port, username, and local private-key paths. It refuses profiles with Tabby jump hosts, proxies, or private keys stored in the Vault rather than bypassing those settings. Tabby port forwards and login scripts are not imported.
+
+Upstream format references: [Tabby SSH profiles](https://github.com/Eugeny/tabby/blob/master/tabby-ssh/src/profiles.ts) · [Vault v1](https://github.com/Eugeny/tabby/blob/master/tabby-core/src/services/vault.service.ts)
+
+## License
+
+[MIT](LICENSE)

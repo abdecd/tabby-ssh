@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
+  <title id="title">tssh — Tabby profiles in your shell</title>
+  <desc id="desc">A terminal listing two SSH profiles and opening a connection to Build server.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#171c38"/>
+      <stop offset="1" stop-color="#0c1425"/>
+    </linearGradient>
+    <linearGradient id="ink" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#83f4d2"/>
+      <stop offset="1" stop-color="#79a9ff"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r="1.25" fill="#8296c7" opacity=".2"/>
+    </pattern>
+    <clipPath id="card"><rect width="1200" height="340" rx="24"/></clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1200" height="340" fill="url(#bg)"/>
+    <rect x="610" width="590" height="340" fill="url(#grid)"/>
+    <path d="M0 336h1200v4H0z" fill="url(#ink)" opacity=".78"/>
+  </g>
+  <g font-family="system-ui, sans-serif">
+    <rect x="56" y="53" width="49" height="43" rx="11" fill="#243753" stroke="#3b5f79"/>
+    <path d="m67 68 7 7-7 7m12 0h11" fill="none" stroke="#8ff4d8" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="121" y="80" fill="#9eeadf" font-size="16" font-weight="700" letter-spacing="2">TABBY SSH CLI</text>
+    <text x="53" y="198" fill="#f1f5ff" font-size="108" font-weight="800" letter-spacing="-6">tssh</text>
+    <text x="57" y="243" fill="#becde7" font-size="25">Tabby profiles in your shell.</text>
+    <text x="58" y="280" fill="#8fa8c9" font-size="18">Live config · System OpenSSH</text>
+  </g>
+  <g>
+    <rect x="542" y="60" width="604" height="231" rx="16" fill="#070d19" opacity=".55"/>
+    <rect x="535" y="52" width="604" height="231" rx="16" fill="#111a2b" stroke="#405777" stroke-width="2"/>
+    <path d="M536 97h602" stroke="#334864"/>
+    <g>
+      <circle cx="561" cy="75" r="4" fill="#ffa3b8"/>
+      <circle cx="576" cy="75" r="4" fill="#ffdc93"/>
+      <circle cx="591" cy="75" r="4" fill="#8ff4d8"/>
+    </g>
+    <text x="837" y="80" text-anchor="middle" fill="#a9bbd7" font-family="system-ui, sans-serif" font-size="14" letter-spacing=".7">TERMINAL · EXAMPLE</text>
+    <g font-family="monospace" font-size="20" xml:space="preserve">
+      <text x="565" y="131" fill="#edf2ff"><tspan fill="#88ebca">$</tspan> tssh --list</text>
+      <text x="565" y="161" fill="#aabdd9">Build server</text>
+      <text x="565" y="189" fill="#aabdd9">staging</text>
+      <text x="565" y="228" fill="#edf2ff"><tspan fill="#88ebca">$</tspan> tssh <tspan fill="#a7c3ff">"Build server"</tspan></text>
+      <text x="565" y="258" fill="#88ebca">builder@build:~$</text>
+    </g>
+    <rect x="773" y="243" width="10" height="18" rx="2" fill="#88ebca" opacity=".8"/>
+  </g>
+</svg>
