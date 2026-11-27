@@ -19,14 +19,14 @@ import (
 	"tssh/internal/tabby"
 )
 
-func readSavedPassword(doc *tabby.Document, path string, p *namedProfile, passphrase []byte, stdin *os.File, stderr io.Writer) ([]byte, error) {
+func readSavedPassword(doc *tabby.Document, path string, p *namedProfile, passphrase []byte, stdin *os.File, stderr io.Writer, ttl time.Duration) ([]byte, error) {
 	user := resolvedSSHUser(p.profile.Options.User)
 	if !validUser(user) || p.profile.Options.Host == "" || p.profile.Options.Port < 1 || p.profile.Options.Port > 65535 {
 		return nil, errors.New("SSH profile has no valid host, port or username")
 	}
 	if doc.PasswordNeedsUnlock(p.index) {
 		var password []byte
-		_, err := withUnlock(path, stdin, stderr, false, func(pass []byte) ([]tabby.Profile, error) {
+		_, err := withUnlock(path, stdin, stderr, ttl, false, func(pass []byte) ([]tabby.Profile, error) {
 			var err error
 			password, err = doc.Password(p.index, user, pass)
 			// A valid vault without a password still counts as a successful unlock.

@@ -16,14 +16,14 @@ import (
 	"tssh/internal/unlockagent"
 )
 
-const unlockTTL = 30 * time.Minute
+const cacheTTLEnv = "TSSH_CACHE_TTL"
 
 func main() {
 	if handled, code := sshAskpassHelper(); handled {
 		os.Exit(code)
 	}
 	if len(os.Args) == 2 && os.Args[1] == unlockagent.Command {
-		if err := unlockagent.Run(unlockTTL); err != nil {
+		if err := unlockagent.Run(); err != nil {
 			os.Exit(1)
 		}
 		return
@@ -38,6 +38,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	show := fs.Bool("show-password", false, "show the selected profile password in the terminal")
 	fs.BoolVar(show, "pw", false, "alias for --show-password")
 	validate := fs.Bool("v", false, "validate and cache the Tabby Vault unlock passphrase without connecting")
+	forget := fs.Bool("k", false, "clear the cached Tabby Vault passphrase without connecting")
 	noPassword := fs.Bool("no-password", false, "do not use a saved SSH password")
 	path := fs.String("config", "", "use a specific Tabby config.yaml")
 	fs.Usage = func() { printUsage(stderr) }
@@ -48,8 +49,8 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		}
 		return 2
 	}
-	standalone := *list || *validate
-	if (*list && *validate) || (*show && *noPassword) ||
+	standalone := *list || *validate || *forget
+	if (*list && *validate) || (*forget && (*list || *validate)) || (*show && *noPassword) ||
 		(standalone && (len(profilesArgs) != 0 || *show || *noPassword)) ||
 		(!standalone && (len(profilesArgs) != 1 || profilesArgs[0] == "")) {
 		fs.Usage()
@@ -75,8 +76,19 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	if resolved, err := filepath.EvalSymlinks(file); err == nil {
 		file = resolved
 	}
+	if *forget {
+		if err := unlockagent.Invalidate(file); err != nil {
+			return fail(fmt.Errorf("cannot clear the in-memory unlock cache: %w", err))
+		}
+		return 0
+	}
+	ttl, err := parseCacheTTL(os.Getenv(cacheTTLEnv))
+	if err != nil {
+		fmt.Fprintln(stderr, "tssh:", err)
+		return 2
+	}
 	if *validate {
-		if err := validateUnlock(file, stdin, stderr); err != nil {
+		if err := validateUnlock(file, stdin, stderr, ttl); err != nil {
 			return fail(err)
 		}
 		return 0
@@ -103,7 +115,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	if !*list && !*noPassword {
 		retained = &passphrase
 	}
-	profiles, err := readProfiles(doc, file, stdin, stderr, retained)
+	profiles, err := readProfiles(doc, file, stdin, stderr, retained, ttl)
 	if err != nil {
 		return fail(err)
 	}
@@ -124,7 +136,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		return fail(err)
 	}
 	if *show {
-		password, err := readSavedPassword(doc, file, p, passphrase, stdin, stderr)
+		password, err := readSavedPassword(doc, file, p, passphrase, stdin, stderr, ttl)
 		clear(passphrase)
 		if err != nil {
 			return fail(err)
@@ -140,7 +152,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		return fail(err)
 	}
 	if !*noPassword && (p.profile.Options.Auth == "" || p.profile.Options.Auth == "password") {
-		password, err := readSavedPassword(doc, file, p, passphrase, stdin, stderr)
+		password, err := readSavedPassword(doc, file, p, passphrase, stdin, stderr, ttl)
 		clear(passphrase)
 		if err == nil {
 			defer clear(password)
@@ -199,17 +211,31 @@ func printUsage(w io.Writer) {
   tssh [--config PATH] [--no-password] [--] PROFILE
   tssh [--config PATH] --pw [--] PROFILE
   tssh [--config PATH] -v
+  tssh [--config PATH] -k
 
 --pw (alias: --show-password) displays the saved SSH password in the terminal.
 -v validates and caches the Tabby Vault unlock passphrase without connecting.
+-k clears the cached Vault passphrase for the selected config.
+TSSH_CACHE_TTL sets the cache lifetime (default: 30m; 0 bypasses the cache).
 Options can also follow PROFILE, unless they follow the -- separator.`)
 }
 
-func readProfiles(doc *tabby.Document, path string, stdin *os.File, stderr io.Writer, passphrase *[]byte) ([]tabby.Profile, error) {
+func parseCacheTTL(value string) (time.Duration, error) {
+	if value == "" {
+		return unlockagent.DefaultTTL, nil
+	}
+	ttl, err := time.ParseDuration(value)
+	if err != nil || ttl < 0 {
+		return 0, fmt.Errorf("%s must be a non-negative duration (e.g. 5m or 0)", cacheTTLEnv)
+	}
+	return ttl, nil
+}
+
+func readProfiles(doc *tabby.Document, path string, stdin *os.File, stderr io.Writer, passphrase *[]byte, ttl time.Duration) ([]tabby.Profile, error) {
 	if !doc.Encrypted() {
 		return doc.Profiles(nil)
 	}
-	return withUnlock(path, stdin, stderr, false, func(pass []byte) ([]tabby.Profile, error) {
+	return withUnlock(path, stdin, stderr, ttl, false, func(pass []byte) ([]tabby.Profile, error) {
 		profiles, err := doc.Profiles(pass)
 		if err == nil && passphrase != nil {
 			*passphrase = append([]byte(nil), pass...)
@@ -218,7 +244,7 @@ func readProfiles(doc *tabby.Document, path string, stdin *os.File, stderr io.Wr
 	})
 }
 
-func validateUnlock(path string, stdin *os.File, stderr io.Writer) error {
+func validateUnlock(path string, stdin *os.File, stderr io.Writer, ttl time.Duration) error {
 	doc, err := tabby.LoadForUnlock(path)
 	if err != nil {
 		return err
@@ -231,23 +257,27 @@ func validateUnlock(path string, stdin *os.File, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "tssh: no encrypted Tabby Vault; no unlock needed")
 		return nil
 	}
-	_, err = withUnlock(path, stdin, stderr, true, func(pass []byte) ([]tabby.Profile, error) {
+	_, err = withUnlock(path, stdin, stderr, ttl, true, func(pass []byte) ([]tabby.Profile, error) {
 		return nil, doc.ValidatePassphrase(pass)
 	})
 	return err
 }
 
-func withUnlock(path string, stdin *os.File, stderr io.Writer, refresh bool, read func([]byte) ([]tabby.Profile, error)) ([]tabby.Profile, error) {
-	if cached, err := unlockagent.Lookup(path); err == nil {
-		profiles, err := read(cached)
-		if err == nil && refresh && unlockagent.Store(path, cached) != nil {
-			err = errors.New("could not refresh the in-memory unlock cache")
+func withUnlock(path string, stdin *os.File, stderr io.Writer, ttl time.Duration, refresh bool, read func([]byte) ([]tabby.Profile, error)) ([]tabby.Profile, error) {
+	if ttl > 0 {
+		if cached, err := unlockagent.Lookup(path); err == nil {
+			profiles, err := read(cached)
+			if err == nil && refresh {
+				if storeErr := unlockagent.Store(path, cached, ttl); storeErr != nil {
+					err = fmt.Errorf("could not refresh the in-memory unlock cache: %w", storeErr)
+				}
+			}
+			clear(cached)
+			if !errors.Is(err, tabby.ErrBadPassphrase) {
+				return profiles, err
+			}
+			_ = unlockagent.Invalidate(path)
 		}
-		clear(cached)
-		if !errors.Is(err, tabby.ErrBadPassphrase) {
-			return profiles, err
-		}
-		_ = unlockagent.Invalidate(path)
 	}
 
 	if stdin == nil || !term.IsTerminal(int(stdin.Fd())) {
@@ -274,11 +304,13 @@ func withUnlock(path string, stdin *os.File, stderr io.Writer, refresh bool, rea
 			fmt.Fprintln(stderr, "tssh: incorrect Tabby passphrase (or damaged encrypted data); try again or press Enter to cancel")
 			continue
 		}
-		if err == nil && unlockagent.Store(path, passphrase) != nil {
-			if refresh {
-				err = errors.New("could not start or update the in-memory unlock cache")
-			} else {
-				fmt.Fprintln(stderr, "tssh: could not start or update the in-memory unlock cache; continuing without it")
+		if err == nil && ttl > 0 {
+			if storeErr := unlockagent.Store(path, passphrase, ttl); storeErr != nil {
+				if refresh {
+					err = fmt.Errorf("could not update the in-memory unlock cache: %w", storeErr)
+				} else {
+					fmt.Fprintln(stderr, "tssh: could not update the in-memory unlock cache; continuing without it:", storeErr)
+				}
 			}
 		}
 		clear(passphrase)

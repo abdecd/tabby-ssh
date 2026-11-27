@@ -11,7 +11,7 @@ comp="$project/completions/tssh.bash"
 (cd -- "$project" && GOTOOLCHAIN=local GOWORK=off go build -mod=readonly -o "$bin" .)
 
 export HOME="$work/home with spaces"
-unset XDG_DATA_HOME XDG_CONFIG_HOME TABBY_CONFIG_DIRECTORY
+unset XDG_DATA_HOME XDG_CONFIG_HOME TABBY_CONFIG_DIRECTORY TSSH_CACHE_TTL
 mkdir -p -- "$HOME/.config/tabby"
 die() { printf 'Bash completion test: %s\n' "$*" >&2; exit 1; }
 
@@ -65,6 +65,7 @@ expect_reply '--pw' '--p'
 expect_reply '--pw' 'Build\ server' --p
 expect_reply '--pw' Team : dev --p
 expect_reply '-v' '-v'
+expect_reply '-k' '-k'
 expect_reply 'Build\ server' --pw Bu
 expect_reply '--no-password' '--no-p'
 expect_reply 'Build\ server' --show-password Bu
@@ -79,6 +80,10 @@ COMP_CWORD=2
 _tssh_completion
 [[ ${#COMPREPLY[@]} == 0 && ! -e $BAD_TSSH_CALLS ]]
 COMP_WORDS=(tssh -v '')
+COMP_CWORD=2
+_tssh_completion
+[[ ${#COMPREPLY[@]} == 0 && ! -e $BAD_TSSH_CALLS ]]
+COMP_WORDS=(tssh -k '')
 COMP_CWORD=2
 _tssh_completion
 [[ ${#COMPREPLY[@]} == 0 && ! -e $BAD_TSSH_CALLS ]]

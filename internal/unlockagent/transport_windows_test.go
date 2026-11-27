@@ -32,7 +32,7 @@ func TestWindowsPipeRoundTrip(t *testing.T) {
 		t.Fatal("a duplicate pipe listener was allowed")
 	}
 	done := make(chan error, 1)
-	go func() { done <- serve(listener, time.Minute, time.Second) }()
+	go func() { done <- serve(listener, time.Second) }()
 
 	exchange := func(op byte, key cacheKey, payload []byte) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -45,11 +45,11 @@ func TestWindowsPipeRoundTrip(t *testing.T) {
 		if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
 			return nil, err
 		}
-		return roundTrip(conn, op, key, payload)
+		return roundTrip(conn, op, key, payload, time.Minute)
 	}
 	key := cacheKey{7}
 	pass := bytes.Repeat([]byte{0, 0xff, 0x42, 0x17}, maxPassphrase/4)
-	if _, err := exchange(opStore, key, pass); err != nil {
+	if _, err := exchange(opStoreTTL, key, pass); err != nil {
 		t.Fatalf("authenticated store: %v", err)
 	}
 	if got, err := exchange(opLookup, key, nil); err != nil || !bytes.Equal(got, pass) {

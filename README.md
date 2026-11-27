@@ -63,13 +63,27 @@ On Windows, run `go build -o tssh.exe .` followed by `./tssh.exe --list`. Put th
 | Command | What it does |
 | --- | --- |
 | `tssh -v` | Validates the **Tabby Vault passphrase** without contacting the remote host. If the cache is valid, there is no prompt. |
+| `tssh -k` | Clears the cached Vault passphrase for the selected configuration without connecting or prompting. |
 | `tssh --pw "Build server"` | Shows the saved **SSH login password** in the current terminal. `tssh "Build server" --pw` also works, and `--show-password` remains an alias. |
 | `tssh --no-password "Build server"` | Skips the saved SSH password and lets OpenSSH authenticate normally. |
 
-- The Vault passphrase is entered without echo and cached in memory for 30 minutes, never written to disk or the system keyring. `-v` refreshes the cache; ordinary reads do not. Other processes running as the same OS user may access it.
+- The Vault passphrase is entered without echo and cached in memory for 30 minutes by default, never written to disk or the system keyring. `-v` refreshes the cache; ordinary reads do not. Other processes running as the same OS user may access it.
 - `--pw` keeps the password out of stdout and shell history. **Terminal scrollback, logging, and screen recordings can still capture it**.
 - Automatic password entry requires OpenSSH 8.4+ on Linux or macOS and supports SSH `password` authentication only, not MFA or keyboard-interactive authentication. OpenSSH must accept the host key before the password is sent. On first connection, use `--no-password` and verify the fingerprint.
 - Without a Vault, Linux can use `secret-tool` to look up existing Tabby keyring entries without modifying them. Install `libsecret-tools` on Debian / Ubuntu or `libsecret` on Arch.
+
+### Cache controls
+
+```bash
+tssh -k                            # Clear the current configuration's cache
+tssh -k --config /path/to/config.yaml
+TSSH_CACHE_TTL=5m tssh -v           # Validate and refresh with a five-minute TTL
+TSSH_CACHE_TTL=0 tssh -v            # Validate without reading or writing the cache
+```
+
+Set `export TSSH_CACHE_TTL=5m` in your shell configuration to use that lifetime by default. Durations such as `90s` and `5m` apply to new or refreshed entries; changing the setting does not shorten an existing entry. Use `-k` to clear it immediately. Clearing a missing entry succeeds and does not disconnect SSH sessions or delete saved Tabby passwords.
+
+With `TSSH_CACHE_TTL=0`, commands that need the Vault prompt each time, and Bash completion cannot list profiles from a fully encrypted configuration. Bypassing the cache does **not** delete an existing entry; use `-k` for that.
 
 ## Configuration and compatibility
 

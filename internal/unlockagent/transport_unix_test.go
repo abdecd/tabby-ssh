@@ -31,7 +31,7 @@ func testRuntime(t *testing.T) string {
 
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == Command {
-		if err := Run(500 * time.Millisecond); err != nil {
+		if err := Run(); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -71,7 +71,7 @@ func TestLazyStartConcurrentStaleAndRestart(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			if err := Store(profile, []byte{0, byte(i), 0xff}); err != nil {
+			if err := Store(profile, []byte{0, byte(i), 0xff}, 500*time.Millisecond); err != nil {
 				t.Errorf("concurrent store %d: %v", i, err)
 			}
 		}()
@@ -90,7 +90,7 @@ func TestLazyStartConcurrentStaleAndRestart(t *testing.T) {
 	if _, err := Lookup(paths[0]); !errors.Is(err, ErrMiss) {
 		t.Fatalf("invalidated lookup: %v", err)
 	}
-	if err := Store(paths[0], nil); err != nil {
+	if err := Store(paths[0], nil, 500*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := Lookup(paths[0]); err != nil || v == nil || len(v) != 0 {
@@ -100,7 +100,7 @@ func TestLazyStartConcurrentStaleAndRestart(t *testing.T) {
 	if _, err := Lookup(paths[1]); !errors.Is(err, ErrMiss) {
 		t.Fatalf("lookup after expiry and exit: %v", err)
 	}
-	if err := Store(paths[1], []byte{0x42}); err != nil {
+	if err := Store(paths[1], []byte{0x42}, 500*time.Millisecond); err != nil {
 		t.Fatalf("restart after expiry: %v", err)
 	}
 	if value, err := Lookup(paths[1]); err != nil || !bytes.Equal(value, []byte{0x42}) {
@@ -218,7 +218,7 @@ func TestUnixMalformedAndStalledRequests(t *testing.T) {
 	}
 	defer listener.Close()
 	done := make(chan error, 1)
-	go func() { done <- serve(listener, time.Second, 100*time.Millisecond) }()
+	go func() { done <- serve(listener, 100*time.Millisecond) }()
 	ctx := context.Background()
 	stalled, err := dialUnix(ctx, dir)
 	if err != nil {

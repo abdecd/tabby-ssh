@@ -1,13 +1,15 @@
 # Unlock cache integration
 
-Dispatch precisely `unlockagent.Command` to `unlockagent.Run(ttl)` in the
-application's executable (production supplies `30 * time.Minute`). `Lookup`
-returns a fresh caller-owned byte slice or `ErrMiss`; neither `Lookup` nor
-`Invalidate` starts the agent. After validating a candidate passphrase, `Store`
-starts the agent if needed and gives that entry a new fixed TTL. If a returned
-passphrase fails validation, invalidate it and prompt again. Clear caller-owned
-passphrase slices after use. The agent hashes the cleaned absolute config path
-without opening it; callers may canonicalize aliases first.
+Dispatch precisely `unlockagent.Command` to `unlockagent.Run()` in the
+application's executable. `Lookup` returns a caller-owned copy or `ErrMiss`;
+neither `Lookup` nor `Invalidate` starts the agent. After validating a
+candidate passphrase, `Store(path, passphrase, ttl)` starts the agent if needed
+and applies the requested TTL to that entry only. The legacy store opcode
+retains the 30-minute default; lookup and invalidation also remain compatible
+with older agents. A custom TTL is never silently replaced by the default.
+If a cached passphrase fails validation, invalidate it and prompt again.
+Clear temporary passphrase slices after use. The agent hashes the cleaned
+absolute config path without opening it; callers may canonicalize aliases first.
 
 The cache never writes passphrases to files or sends them through argv,
 environment, or stdio. On Linux and macOS, it uses OS peer UID checks and a

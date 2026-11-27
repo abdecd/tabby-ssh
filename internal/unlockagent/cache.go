@@ -17,16 +17,15 @@ type cache struct {
 	mu       sync.Mutex
 	entries  map[cacheKey]entry
 	changed  chan struct{}
-	ttl      time.Duration
 	grace    time.Duration
 	emptyAt  time.Time
 	stopping bool
 }
 
-func newCache(ttl, grace time.Duration) *cache {
+func newCache(grace time.Duration) *cache {
 	return &cache{
 		entries: make(map[cacheKey]entry), changed: make(chan struct{}, 1),
-		ttl: ttl, grace: grace, emptyAt: time.Now(),
+		grace: grace, emptyAt: time.Now(),
 	}
 }
 
@@ -57,7 +56,7 @@ func (c *cache) purge(now time.Time) {
 
 // apply takes ownership of payload only on a successful store. A lookup result
 // is independent of the cache, so expiry/removal can clear the cached slice.
-func (c *cache) apply(op byte, key cacheKey, payload []byte) ([]byte, byte) {
+func (c *cache) apply(op byte, key cacheKey, payload []byte, ttl time.Duration) ([]byte, byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
@@ -71,7 +70,10 @@ func (c *cache) apply(op byte, key cacheKey, payload []byte) ([]byte, byte) {
 			return bytes.Clone(e.value), statusOK
 		}
 		return nil, statusMiss
-	case opStore:
+	case opStore, opStoreTTL:
+		if ttl <= 0 {
+			return nil, statusBad
+		}
 		if e, ok := c.entries[key]; ok {
 			clear(e.value)
 		} else if len(c.entries) == maxEntries {
@@ -79,7 +81,7 @@ func (c *cache) apply(op byte, key cacheKey, payload []byte) ([]byte, byte) {
 			clear(oldest.value)
 			delete(c.entries, oldestKey)
 		}
-		c.entries[key] = entry{payload, now.Add(c.ttl)}
+		c.entries[key] = entry{payload, now.Add(ttl)}
 		c.emptyAt = time.Time{}
 		c.signal()
 		return nil, statusOK
@@ -133,8 +135,8 @@ func (c *cache) destroy() {
 	}
 }
 
-func serve(listener net.Listener, ttl, grace time.Duration) error {
-	c := newCache(ttl, grace)
+func serve(listener net.Listener, grace time.Duration) error {
+	c := newCache(grace)
 	defer c.destroy()
 	slots := make(chan struct{}, maxWorkers)
 	acceptDone := make(chan error, 1)

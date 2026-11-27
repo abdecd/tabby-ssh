@@ -36,7 +36,7 @@ _tssh_completion() {
                     ((i += 2))
                 fi
                 ;;
-            --list|-list|-v|--v|--help|-help|-h) return 0 ;;
+            --list|-list|-v|--v|-k|--k|--help|-help|-h) return 0 ;;
             --) literal=1; ((i++)); break ;;
             -?*) return 0 ;;
             *)
@@ -85,7 +85,7 @@ _tssh_completion() {
         if ((!wants_profile)); then
             flags+=(--pw --show-password --no-password)
             if ((!has_profile)); then
-                flags+=(--list -v)
+                flags+=(--list -v -k)
             fi
         fi
         for word in "${flags[@]}"; do

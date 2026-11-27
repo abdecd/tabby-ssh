@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"tssh/internal/unlockagent"
 )
 
 const (
@@ -28,6 +30,12 @@ func TestMain(m *testing.M) {
 	}
 	if handled, code := sshAskpassHelper(); handled {
 		os.Exit(code)
+	}
+	if len(os.Args) == 2 && os.Args[1] == unlockagent.Command && os.Getenv("TSSH_TEST_UNLOCK_AGENT") == "1" {
+		if err := unlockagent.Run(); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }

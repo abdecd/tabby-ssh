@@ -63,13 +63,27 @@ Windows 上用 `go build -o tssh.exe .`，再运行 `./tssh.exe --list`。将编
 | 命令 | 作用 |
 | --- | --- |
 | `tssh -v` | 提前验证 **Tabby Vault 解锁口令**，不连接远程主机。缓存有效时无需重新输入。 |
+| `tssh -k` | 清除当前配置的 Vault 口令缓存，不连接也不提示输口令。 |
 | `tssh --pw "Build server"` | 在当前终端查看已保存的 **SSH 登录密码**。也可写为 `tssh "Build server" --pw`；旧选项 `--show-password` 仍可用。 |
 | `tssh --no-password "Build server"` | 跳过保存的 SSH 密码，使用 OpenSSH 的正常认证流程。 |
 
-- Vault 口令不回显，只在内存里缓存 30 分钟，不写入磁盘或系统钥匙串。`-v` 会刷新有效期，普通读取不会。同一系统用户下的进程可能访问缓存。
+- Vault 口令不回显，默认只在内存里缓存 30 分钟，不写入磁盘或系统钥匙串。`-v` 会刷新有效期，普通读取不会。同一系统用户下的进程可能访问缓存。
 - `--pw` 不把密码写入标准输出或命令历史；**终端滚动记录、日志和录屏仍可能保留它**。
 - 自动输入使用 Linux / macOS 上的 OpenSSH 8.4+，仅支持 SSH `password` 认证，不替代 MFA 或键盘交互认证。自动输入须通过 OpenSSH 主机密钥检查；首次连接请用 `--no-password` 核对指纹。
 - 未使用 Vault 时，Linux 可以用 `secret-tool` 只读查询 Tabby 已保存的钥匙串条目。Debian / Ubuntu 上由 `libsecret-tools` 提供，Arch 上由 `libsecret` 提供。
+
+### 管理口令缓存
+
+```bash
+tssh -k                            # 清除当前配置的口令缓存
+tssh -k --config /path/to/config.yaml
+TSSH_CACHE_TTL=5m tssh -v           # 验证口令，并把缓存有效期设为 5 分钟
+TSSH_CACHE_TTL=0 tssh -v            # 仅验证，不读写缓存
+```
+
+需要长期生效时，可在 shell 配置里加 `export TSSH_CACHE_TTL=5m`。`90s`、`5m` 之类的时长只影响新建或刷新的缓存，不会缩短已有条目；想立即清除就用 `-k`。没有缓存时 `-k` 也会成功，不会断开现有 SSH 会话或删除 Tabby 保存的密码。
+
+`TSSH_CACHE_TTL=0` 时，每次需要解锁 Vault 都会提示输入；如果整份配置已加密，Bash 补全不会提示，也无法列出连接名。绕过缓存**不会**删除已有条目，清除仍需用 `-k`。
 
 ## 配置与兼容性
 

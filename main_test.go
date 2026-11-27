@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"tssh/internal/tabby"
 )
@@ -34,6 +35,7 @@ groups:
 `
 
 func TestListAndConnect(t *testing.T) {
+	t.Setenv(cacheTTLEnv, "")
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(path, []byte(exampleConfig), 0600); err != nil {
 		t.Fatal(err)
@@ -178,6 +180,7 @@ func TestSplitArgs(t *testing.T) {
 }
 
 func TestValidateUnlockCLI(t *testing.T) {
+	t.Setenv(cacheTTLEnv, "")
 	launch := func([]string) (int, error) {
 		t.Fatal("-v called ssh")
 		return 0, nil
@@ -202,6 +205,10 @@ func TestValidateUnlockCLI(t *testing.T) {
 		{[]string{"-v", "--config", path}, 0, "no encrypted Tabby Vault"},
 		{[]string{"-v", "--config", encryptedPath}, 1, "no interactive input terminal"},
 		{[]string{"-v", "--list"}, 2, "Usage:"},
+		{[]string{"-k", "-v"}, 2, "Usage:"},
+		{[]string{"-k", "--list"}, 2, "Usage:"},
+		{[]string{"-k", "--pw"}, 2, "Usage:"},
+		{[]string{"dev", "-k"}, 2, "Usage:"},
 		{[]string{"dev", "-v"}, 2, "Usage:"},
 		{[]string{"-v", "--pw"}, 2, "Usage:"},
 		{[]string{"-v", "--no-password"}, 2, "Usage:"},
@@ -212,6 +219,19 @@ func TestValidateUnlockCLI(t *testing.T) {
 		code := run(tc.args, nil, &out, &errOut, launch)
 		if code != tc.code || out.Len() != 0 || !strings.Contains(errOut.String(), tc.msg) {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q", tc.args, code, out.String(), errOut.String())
+		}
+	}
+}
+
+func TestParseCacheTTL(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": 30 * time.Minute, "5m": 5 * time.Minute, "90s": 90 * time.Second, "0": 0} {
+		if got, err := parseCacheTTL(value); got != want || err != nil {
+			t.Errorf("parseCacheTTL(%q) = %v, %v; want %v", value, got, err, want)
+		}
+	}
+	for _, value := range []string{"-5m", "5", "typo", "999999999999999999h"} {
+		if _, err := parseCacheTTL(value); err == nil {
+			t.Errorf("parseCacheTTL(%q) accepted an invalid duration", value)
 		}
 	}
 }

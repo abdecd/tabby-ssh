@@ -17,6 +17,9 @@ import (
 // Command is the private subcommand the executable must dispatch to Run.
 const Command = "__tabby_unlock_agent"
 
+// DefaultTTL is also the default used by agents predating per-entry TTLs.
+const DefaultTTL = 30 * time.Minute
+
 // ErrMiss means no unexpired passphrase is cached for this configuration.
 var ErrMiss = errors.New("unlock agent: cache miss")
 
@@ -62,7 +65,7 @@ func Lookup(configPath string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := exchange(context.Background(), opLookup, key, nil)
+	result, err := exchange(context.Background(), opLookup, key, nil, 0)
 	if errors.Is(err, errAbsent) || errors.Is(err, errClosing) {
 		return nil, ErrMiss
 	}
@@ -71,7 +74,10 @@ func Lookup(configPath string) ([]byte, error) {
 
 // Store saves or replaces a passphrase, starting an agent if necessary. A
 // successful store starts a new fixed TTL; the caller retains its input slice.
-func Store(configPath string, passphrase []byte) error {
+func Store(configPath string, passphrase []byte, ttl time.Duration) error {
+	if ttl <= 0 {
+		return errors.New("unlock agent: TTL must be positive")
+	}
 	key, err := configKey(configPath)
 	if err != nil {
 		return err
@@ -80,12 +86,18 @@ func Store(configPath string, passphrase []byte) error {
 		return errors.New("unlock agent: passphrase too large")
 	}
 
+	op := byte(opStoreTTL)
+	if ttl == DefaultTTL {
+		// An agent from an earlier tssh version may still be running. The
+		// original opcode is safe for the original, fixed default duration.
+		op = opStore
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
 	var childDone <-chan struct{}
 	starts := 0
 	for {
-		_, err = exchange(ctx, opStore, key, passphrase)
+		_, err = exchange(ctx, op, key, passphrase, ttl)
 		if err == nil {
 			return nil
 		}
@@ -110,6 +122,9 @@ func Store(configPath string, passphrase []byte) error {
 			// A listener may exit just after we connect to an empty cache.
 			// Retry while bounded, but spawn only on positive evidence of absence.
 		default:
+			if op == opStoreTTL && errors.Is(err, errProto) {
+				return errors.New("unlock agent does not accept a custom TTL; if upgrading, clear old entries with tssh -k or let the old agent expire, then retry")
+			}
 			return err
 		}
 		select {
@@ -127,7 +142,7 @@ func Invalidate(configPath string) error {
 	if err != nil {
 		return err
 	}
-	_, err = exchange(context.Background(), opInvalidate, key, nil)
+	_, err = exchange(context.Background(), opInvalidate, key, nil, 0)
 	if errors.Is(err, errAbsent) || errors.Is(err, errClosing) {
 		return nil
 	}
@@ -154,7 +169,7 @@ func startAgent() (<-chan struct{}, error) {
 	return done, nil
 }
 
-func exchange(ctx context.Context, op byte, key cacheKey, payload []byte) ([]byte, error) {
+func exchange(ctx context.Context, op byte, key cacheKey, payload []byte, ttl time.Duration) ([]byte, error) {
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	conn, err := dialAgent(dialCtx)
@@ -169,16 +184,12 @@ func exchange(ctx context.Context, op byte, key cacheKey, payload []byte) ([]byt
 	if err := conn.SetDeadline(deadline); err != nil {
 		return nil, err
 	}
-	return roundTrip(conn, op, key, payload)
+	return roundTrip(conn, op, key, payload, ttl)
 }
 
-// Run serves the in-memory cache with the given fixed per-entry TTL. The main
-// program calls it only for Command. It returns after the cache becomes empty
-// and stays empty for a short grace period, or immediately if a peer won startup.
-func Run(ttl time.Duration) error {
-	if ttl <= 0 {
-		return errors.New("unlock agent: TTL must be positive")
-	}
+// Run serves the in-memory cache until it stays empty for a short grace
+// period, or returns immediately if a peer won startup.
+func Run() error {
 	if err := protectMemory(); err != nil {
 		return fmt.Errorf("unlock agent: disable process dumps: %w", err)
 	}
@@ -189,5 +200,5 @@ func Run(ttl time.Duration) error {
 	if err != nil {
 		return err
 	}
-	return serve(listener, ttl, emptyGrace)
+	return serve(listener, emptyGrace)
 }
