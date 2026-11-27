@@ -8,13 +8,9 @@ if [[ $# != 1 || ( $arch != amd64 && $arch != arm64 ) ]]; then
     printf 'Usage: bash %s <amd64|arm64>\n' "$0" >&2
     exit 2
 fi
-version=${WINDOWS_VERSION:-0.1.0}
-if [[ ! $version =~ ^[0-9][A-Za-z0-9.+-]*$ ]]; then
-    printf 'Invalid WINDOWS_VERSION: %s\n' "$version" >&2
-    exit 2
-fi
-
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+source "$project/packaging/version.sh"
+version=$(read_project_version "$project/VERSION")
 cd -- "$project"
 mkdir -p -- dist
 work=$(mktemp -d -- "$project/dist/.windows.XXXXXXXX")

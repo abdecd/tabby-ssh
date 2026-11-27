@@ -12,13 +12,11 @@ command -v dpkg-deb >/dev/null || {
     printf '%s\n' 'dpkg-deb is required (install the dpkg package).' >&2
     exit 1
 }
-version=${DEB_VERSION:-0.1.0-1}
-if [[ ! $version =~ ^[0-9][A-Za-z0-9.+~]*(-[A-Za-z0-9.+~]+)?$ ]]; then
-    printf 'Invalid DEB_VERSION: %s\n' "$version" >&2
-    exit 2
-fi
-
 project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+source "$project/packaging/version.sh"
+upstream_version=$(read_project_version "$project/VERSION")
+deb_revision=1
+version="$upstream_version-$deb_revision"
 cd -- "$project"
 pkg=tabby-ssh-cli
 mkdir -p -- dist

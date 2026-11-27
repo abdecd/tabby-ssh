@@ -1,6 +1,7 @@
 # Local package: build directly from this checkout. Not for submission to AUR.
 pkgname=tabby-ssh-cli
-pkgver=0.1.0
+source "$startdir/packaging/version.sh" || return 1
+pkgver=$(read_project_version "$startdir/VERSION") || return 1
 pkgrel=1
 pkgdesc='Connect to Tabby SSH profiles with system OpenSSH'
 arch=('x86_64' 'aarch64')
