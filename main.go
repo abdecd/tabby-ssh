@@ -170,7 +170,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 			}
 			if autoErr == nil {
 				if code == 255 {
-					fmt.Fprintln(stderr, "tssh: automatic login failed; for a new host or manual authentication, retry with --no-password")
+					fmt.Fprintln(stderr, "tssh: automatic login failed; for manual authentication, retry with --no-password")
 				}
 				return code
 			}
@@ -221,7 +221,9 @@ func printUsage(w io.Writer) {
 -v validates and caches the Tabby Vault unlock passphrase without connecting.
 -k clears the cached Vault passphrase for the selected config.
 TSSH_CACHE_TTL sets the cache lifetime (default: 30m; 0 bypasses the cache).
-Options can also follow PROFILE, unless they follow the -- separator.`)
+Options can also follow PROFILE, unless they follow the -- separator.
+
+To transfer files, see tscp --help.`)
 }
 
 func parseCacheTTL(value string) (time.Duration, error) {

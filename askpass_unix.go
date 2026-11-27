@@ -23,9 +23,8 @@ const sshAskpassSocketEnv = "TSSH_ASKPASS_SOCKET"
 // configuration/executable) and consumes password, clearing its bytes on all
 // Unix return paths. While running, it clears them as soon as they are served
 // or the one-shot endpoint expires. No user prompt or ordinary SSH exit status
-// is returned as an error. In particular, OpenSSH rejects unknown or changed
-// host keys without prompting; use the ordinary launcher to verify a first key
-// manually. OpenSSH with SSH_ASKPASS_REQUIRE support (8.4+) is required.
+// is returned as an error. OpenSSH can ask to verify a new host key on the
+// controlling terminal and rejects changed keys. OpenSSH 8.4+ is required.
 func launchSSHWithPassword(args []string, password []byte) (int, error) {
 	defer clear(password)
 	if !sshAskpassValidPassword(password) {
@@ -234,13 +233,13 @@ func sshAskpassHelper() (handled bool, code int) {
 	if !handled {
 		return false, 0
 	}
-	// OpenSSH explicitly labels non-password confirmation/notification
-	// prompts. The server still matches the exact password prompt itself.
-	if len(os.Args) != 2 || os.Getenv("SSH_ASKPASS_PROMPT") != "" || !filepath.IsAbs(socket) {
+	if len(os.Args) != 2 || !filepath.IsAbs(socket) {
 		return true, 1
 	}
 	prompt := os.Args[1]
-	if !strings.HasSuffix(prompt, "'s password: ") || strings.ContainsAny(prompt, "\r\n") {
+	hint := os.Getenv("SSH_ASKPASS_PROMPT")
+	confirmHost := sshAskpassHostKeyPrompt(prompt, hint)
+	if !confirmHost && (hint != "" || !strings.HasSuffix(prompt, "'s password: ") || strings.ContainsAny(prompt, "\r\n")) {
 		return true, 1
 	}
 	sshPID := os.Getppid()
@@ -265,6 +264,15 @@ func sshAskpassHelper() (handled bool, code int) {
 	defer conn.Close()
 	endpoint := conn.(*net.UnixConn)
 	if pid, ok := sshAskpassConnectionPeer(endpoint); !ok || pid != launcherPID {
+		return true, 1
+	}
+	if confirmHost {
+		// Keep terminal input independent of the password RPC and its
+		// I/O deadline. The server never receives a confirmation answer.
+		_ = conn.Close()
+		if sshAskpassConfirmHostKey(prompt) {
+			return true, 0
+		}
 		return true, 1
 	}
 	if err := conn.SetDeadline(time.Now().Add(sshAskpassIOTimeout)); err != nil {

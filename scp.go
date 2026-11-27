@@ -123,7 +123,7 @@ func runSCP(args []string, stdin *os.File, stderr io.Writer, launch func([]strin
 			clear(password)
 			if autoErr == nil {
 				if code != 0 {
-					fmt.Fprintln(stderr, "tscp: transfer failed; for a new host or manual authentication, retry with --no-password")
+					fmt.Fprintln(stderr, "tscp: transfer failed; for manual authentication, retry with --no-password")
 				}
 				return code
 			}

@@ -30,7 +30,7 @@
 - `tssh -v` 不连接 SSH 主机，只验证口令并刷新缓存时长。普通读取和 Tab 补全不续期。`TSSH_CACHE_TTL=5m tssh -v` 可应用新的时长；仅改设置不会缩短旧缓存。设为 `0` 时，`-v` 只验证，不读写缓存，补全也无法列出整份加密配置里的连接名。
 - `tssh -k --config /path/to/config.yaml` 清除指定配置的缓存。没有缓存也算成功，不会断开 SSH 或删除已保存的密码。
 - `--show-password` 仍是 `--pw` 的别名。密码仅显示在当前终端，但可能被滚动记录、日志或录屏保留。
-- `tssh` 和 `tscp` 自动输入密码需要 Linux 或 macOS 上的 OpenSSH 8.4+，只支持 SSH `password` 认证，不替代 MFA 或键盘交互。OpenSSH 必须通过主机密钥检查才会发送密码。Windows 默认手动输入，实验选项见下文。
+- `tssh` 和 `tscp` 自动输入密码需要 Linux 或 macOS 上的 OpenSSH 8.4+，只支持 SSH `password` 认证，不替代 MFA 或键盘交互。首次连接会在当前控制终端提示核对并确认主机指纹，确认后才会发送保存的密码。没有交互终端时，未知主机会被拒绝；自动填密模式下，已知主机的密钥变更也会被拒绝。Windows 默认手动输入，实验选项见下文。
 - 未使用 Vault 时，Linux 可用 `secret-tool` 读取已有钥匙串条目，不会修改它们。Debian / Ubuntu 上由 `libsecret-tools` 提供，Arch 上由 `libsecret` 提供。
 
 ## Windows 实验性自动填密
@@ -44,7 +44,7 @@ $env:TSSH_WINDOWS_ASKPASS = '1'
 Remove-Item Env:TSSH_WINDOWS_ASKPASS
 ```
 
-尚待 Windows 实机验证。本地试用时，建议使用测试账号和已核对的主机密钥。验证新主机指纹或改用 OpenSSH 认证时，可用 `--no-password`。
+尚待 Windows 实机验证。本地试用时，建议使用测试账号和已核对的主机密钥。要跳过保存的密码、改用 OpenSSH 的正常认证流程，可加 `--no-password`。
 
 ## 兼容性
 

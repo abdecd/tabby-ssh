@@ -44,7 +44,7 @@ tscp --profile "Build server" --download /tmp/report.txt ./report.txt # 下载
 用法为 `tscp --profile 'name' [-r] [--download] [--no-password] 源 目标`：默认上传；`--download` 改为下载；`-r` 递归传输目录。首版远端路径只接受字母、数字及 `/`、`.`、`_`、`-`，不支持空格和 `~`。Linux 安装包同时安装两个命令，并为 `tssh` 提供 Bash Tab 补全。如果整份配置已加密，先运行 `tssh -v` 再补全连接名。
 
 - `tssh "Build server" --no-password` 使用 OpenSSH 的正常认证流程。
-- 在 Linux 和 macOS 上，`tscp` 会在 OpenSSH 验证主机密钥后使用 Tabby 保存的 SSH 密码。首次连接或需要手动认证时，用 `tscp --no-password`。
+- 自动填密时，`tssh` 和 `tscp` 首次连接会提示核对并确认主机指纹，确认后才使用保存的密码。已知主机的密钥变更时会拒绝连接。需要跳过保存的密码时，可加 `--no-password`。
 - Windows 上，在 PowerShell 中设置 `$env:TSSH_WINDOWS_ASKPASS = '1'` 即可为两个命令试用[自动填密](docs/usage.zh-CN.md#windows-实验性自动填密)。
 - **Vault 解锁口令**默认在内存里缓存 30 分钟。用 `TSSH_CACHE_TTL=5m` 缩短，或用 `TSSH_CACHE_TTL=0` 关闭本次命令的缓存。
 

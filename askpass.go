@@ -40,7 +40,7 @@ func sshAskpassOptions(args []string) []string {
 	// don't reuse a master connection or allow DNS to implicitly trust a key.
 	// Running a nested SSH/ProxyCommand also makes askpass attribution unsafe.
 	return append([]string{
-		"-o", "StrictHostKeyChecking=yes",
+		"-o", "StrictHostKeyChecking=ask",
 		"-o", "NoHostAuthenticationForLocalhost=no",
 		"-o", "VerifyHostKeyDNS=no",
 		"-o", "ControlMaster=no",

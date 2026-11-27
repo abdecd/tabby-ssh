@@ -44,7 +44,7 @@ tscp --profile "Build server" --download /tmp/report.txt ./report.txt # Download
 `tscp --profile 'name' [-r] [--download] [--no-password] source destination` uploads by default; `--download` reverses the direction, and `-r` transfers directories recursively. In this initial version, remote paths may contain only letters, digits, `/`, `.`, `_`, and `-`; spaces and `~` are not supported. Linux packages install both command names; Bash Tab completion is provided for `tssh`. For fully encrypted configs, run `tssh -v` before completing profile names.
 
 - `tssh "Build server" --no-password` uses OpenSSH’s normal authentication.
-- On Linux and macOS, `tscp` uses Tabby’s saved SSH password when available, after OpenSSH verifies the host key. Use `tscp --no-password` for manual authentication or to verify a new host.
+- With automatic password entry, `tssh` and `tscp` prompt you to verify a new host’s fingerprint before using the saved password. Changed host keys are rejected. Use `--no-password` to skip the saved password.
 - For both commands on Windows, set `$env:TSSH_WINDOWS_ASKPASS = '1'` in PowerShell to try [automatic password entry](docs/usage.md#experimental-password-entry-on-windows).
 - The **Vault unlock passphrase** is cached in memory for 30 minutes by default. Set `TSSH_CACHE_TTL=5m` for a shorter cache or `TSSH_CACHE_TTL=0` to turn caching off for this command.
 

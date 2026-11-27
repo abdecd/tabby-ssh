@@ -353,7 +353,7 @@ func sshAskpassHelper() (bool, int) {
 
 func runWindowsAskpassHelper(pipe string) bool {
 	nonce, ok := strings.CutPrefix(pipe, sshAskpassPipePrefix)
-	if !ok || len(nonce) != 2*sshAskpassPipeNonceSize || len(os.Args) != 2 || os.Getenv("SSH_ASKPASS_PROMPT") != "" {
+	if !ok || len(nonce) != 2*sshAskpassPipeNonceSize || len(os.Args) != 2 {
 		return false
 	}
 	if _, err := hex.DecodeString(nonce); err != nil {
@@ -363,7 +363,9 @@ func runWindowsAskpassHelper(pipe string) bool {
 		return false
 	}
 	prompt := os.Args[1]
-	if len(prompt) > 65535 || !strings.HasSuffix(prompt, "'s password: ") || strings.ContainsAny(prompt, "\r\n") {
+	hint := os.Getenv("SSH_ASKPASS_PROMPT")
+	confirmHost := sshAskpassHostKeyPrompt(prompt, hint)
+	if !confirmHost && (len(prompt) > 65535 || hint != "" || !strings.HasSuffix(prompt, "'s password: ") || strings.ContainsAny(prompt, "\r\n")) {
 		return false
 	}
 	helper := windows.CurrentProcess()
@@ -424,6 +426,10 @@ func runWindowsAskpassHelper(pipe string) bool {
 	pid, ok := windowsAskpassPipePID(conn, true)
 	if !ok || pid != launcherPID || !windowsAskpassProcessLive(sshProcess) || !windowsAskpassLiveLink(launcherChild, launcher) {
 		return false
+	}
+	if confirmHost {
+		_ = conn.Close() // Do not hold open or submit a password RPC while the user reads.
+		return sshAskpassConfirmHostKey(prompt)
 	}
 	if conn.SetDeadline(time.Now().Add(sshAskpassIOTimeout)) != nil {
 		return false

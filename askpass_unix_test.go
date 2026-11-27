@@ -247,7 +247,7 @@ func testFakeSSH() (code int) {
 			return fail("password was in argv or env")
 		}
 	}
-	for _, option := range []string{"StrictHostKeyChecking=yes", "VerifyHostKeyDNS=no", "ControlMaster=no", "ControlPath=none", "ProxyCommand=none", "ProxyJump=none", "KbdInteractiveAuthentication=no", "PreferredAuthentications=publickey,password", "NumberOfPasswordPrompts=1"} {
+	for _, option := range []string{"StrictHostKeyChecking=ask", "VerifyHostKeyDNS=no", "ControlMaster=no", "ControlPath=none", "ProxyCommand=none", "ProxyJump=none", "KbdInteractiveAuthentication=no", "PreferredAuthentications=publickey,password", "NumberOfPasswordPrompts=1"} {
 		if !slices.Contains(os.Args, option) {
 			return fail("missing " + option)
 		}

@@ -30,7 +30,7 @@ Use `tssh --config /path/to/config.yaml --list` to select a file or `TABBY_CONFI
 - `tssh -v` validates without contacting any SSH host and refreshes the TTL. Ordinary reads, including completion, do not refresh it. `TSSH_CACHE_TTL=5m tssh -v` applies a new TTL; just changing the setting does not shorten an existing entry. With `TSSH_CACHE_TTL=0`, `-v` validates without reading or writing the cache, and completion cannot list fully encrypted profiles.
 - `tssh -k --config /path/to/config.yaml` clears the entry for that file. An absent entry is not an error. This does not disconnect SSH sessions or delete saved passwords.
 - `--show-password` remains an alias for `--pw`. Passwords are displayed on the controlling terminal and can appear in scrollback, logs, or recordings.
-- Automatic password entry for `tssh` and `tscp` needs OpenSSH 8.4+ on Linux or macOS and only works with SSH `password` authentication, not MFA or keyboard-interactive. OpenSSH must accept the host key before the password is sent. Windows defaults to manual entry; see the experimental option below.
+- Automatic password entry for `tssh` and `tscp` needs OpenSSH 8.4+ on Linux or macOS and only works with SSH `password` authentication, not MFA or keyboard-interactive. An unknown host prompts for fingerprint confirmation on the controlling terminal before any saved password is sent. Without a terminal, unknown hosts are rejected; changed host keys are always rejected in automatic password mode. Windows defaults to manual entry; see the experimental option below.
 - Without a Vault, `tssh` can read existing Linux keyring entries via `secret-tool` (`libsecret-tools` on Debian / Ubuntu, `libsecret` on Arch). It never modifies the keyring.
 
 ## Experimental password entry on Windows
@@ -44,7 +44,7 @@ $env:TSSH_WINDOWS_ASKPASS = '1'
 Remove-Item Env:TSSH_WINDOWS_ASKPASS
 ```
 
-Native Windows validation is pending. To test locally, use a test account and a known host key. Use `--no-password` with either command to verify a new host fingerprint or to use OpenSSH authentication directly.
+Native Windows validation is pending. To test locally, use a test account and a known host key. Use `--no-password` with either command to skip the saved password and use OpenSSH authentication directly.
 
 ## Compatibility
 

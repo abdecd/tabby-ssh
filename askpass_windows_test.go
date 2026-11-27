@@ -208,7 +208,7 @@ func testWindowsFakeSSH(mode string) int {
 			return reject("password was in argv or environment")
 		}
 	}
-	for _, option := range []string{"StrictHostKeyChecking=yes", "VerifyHostKeyDNS=no", "ControlMaster=no", "ProxyCommand=none", "KbdInteractiveAuthentication=no", "NumberOfPasswordPrompts=1"} {
+	for _, option := range []string{"StrictHostKeyChecking=ask", "VerifyHostKeyDNS=no", "ControlMaster=no", "ProxyCommand=none", "KbdInteractiveAuthentication=no", "NumberOfPasswordPrompts=1"} {
 		if !slices.Contains(os.Args, option) {
 			return reject("missing " + option)
 		}
