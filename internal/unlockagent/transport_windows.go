@@ -41,7 +41,7 @@ func dialWindows(ctx context.Context, path string, sid *windows.SID) (net.Conn, 
 		return nil, err
 	}
 	if err := verifyPipePeer(conn, sid, true); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	return conn, nil
@@ -94,12 +94,12 @@ func verifyPipePeer(conn net.Conn, sid *windows.SID, server bool) error {
 	if err != nil {
 		return errPeer
 	}
-	defer windows.CloseHandle(process)
+	defer func() { _ = windows.CloseHandle(process) }()
 	var token windows.Token
 	if err := windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token); err != nil {
 		return errPeer
 	}
-	defer token.Close()
+	defer func() { _ = token.Close() }()
 	user, err := token.GetTokenUser()
 	if err != nil || !sid.Equals(user.User.Sid) {
 		return errPeer

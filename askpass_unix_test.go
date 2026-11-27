@@ -207,7 +207,7 @@ func testFakeSCPSocketProbe() int {
 	if err != nil {
 		return 1
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(sshAskpassIOTimeout))
 	_, _ = io.WriteString(conn, fakeSSHPrompt)
 	_ = conn.CloseWrite()

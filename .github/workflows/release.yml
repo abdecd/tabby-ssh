@@ -1,0 +1,143 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check tag against VERSION
+        id: check
+        shell: bash
+        run: |
+          source packaging/version.sh
+          version=$(read_project_version VERSION)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            printf 'Release tag %s does not match v%s from VERSION\n' "$GITHUB_REF_NAME" "$version" >&2
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  arch:
+    needs: [version, test]
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build Arch package in an Arch Linux container
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          source_dir=$(mktemp -d)
+          trap 'rm -rf -- "$source_dir"' EXIT
+          chmod 755 "$source_dir"
+          git archive HEAD | tar -xf - -C "$source_dir"
+          mkdir -p dist
+          docker run --rm \
+            --env PACKAGE_ARCH \
+            --env "BUILDER_UID=$(id -u)" \
+            --env "BUILDER_GID=$(id -g)" \
+            --mount "type=bind,source=$source_dir,target=/source,readonly" \
+            --mount "type=bind,source=$PWD/dist,target=/output" \
+            archlinux:base-devel bash -eu -o pipefail -c '
+              pacman -Syu --noconfirm --needed go openssh bash-completion
+              useradd -m -U builder
+              cp -r /source /home/builder/project
+              install -d -o builder -g builder /home/builder/artifacts
+              chown -R builder:builder /home/builder/project
+              cd /home/builder/project
+              opts=()
+              if [[ "$PACKAGE_ARCH" == aarch64 ]]; then
+                printf "source /etc/makepkg.conf\nCARCH=aarch64\n" > /tmp/makepkg-arm64.conf
+                # The Go binary is cross-compiled on this x86-64 runner.
+                opts=(--config /tmp/makepkg-arm64.conf --nocheck)
+              fi
+              runuser -u builder -- env PKGDEST=/home/builder/artifacts PKGEXT=.pkg.tar.zst \
+                makepkg --noconfirm --clean "${opts[@]}"
+              install -o "$BUILDER_UID" -g "$BUILDER_GID" -m 0644 \
+                /home/builder/artifacts/*.pkg.tar.zst /output/
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-${{ matrix.arch }}
+          path: dist/tabby-ssh-cli-${{ needs.version.outputs.version }}-*-${{ matrix.arch }}.pkg.tar.zst
+          if-no-files-found: error
+
+  deb-windows:
+    needs: [version, test]
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build Debian and Windows packages
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          make "deb-$PACKAGE_ARCH" "windows-$PACKAGE_ARCH"
+          windows="dist/tabby-ssh-cli-$VERSION-windows-$PACKAGE_ARCH"
+          zip -j "$windows.zip" "$windows/tssh.exe" "$windows/tscp.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-windows-${{ matrix.arch }}
+          path: |
+            dist/tabby-ssh-cli_${{ needs.version.outputs.version }}-*_${{ matrix.arch }}.deb
+            dist/tabby-ssh-cli-${{ needs.version.outputs.version }}-windows-${{ matrix.arch }}.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [arch, deb-windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          arch=(release-assets/*.pkg.tar.zst)
+          deb=(release-assets/*.deb)
+          windows=(release-assets/*.zip)
+          if (( ${#arch[@]} != 2 || ${#deb[@]} != 2 || ${#windows[@]} != 2 )); then
+            printf 'Expected two Arch packages, two Debian packages and two Windows ZIPs\n' >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes "${arch[@]}" "${deb[@]}" "${windows[@]}"

@@ -28,7 +28,6 @@ var (
 	errRunning = errors.New("unlock agent: another listener is running")
 	errClosing = errors.New("unlock agent: listener is shutting down")
 	errPeer    = errors.New("unlock agent: unexpected peer identity")
-	errUnsafe  = errors.New("unlock agent: unsafe local endpoint")
 	errProto   = errors.New("unlock agent: invalid IPC message")
 )
 
@@ -176,7 +175,7 @@ func exchange(ctx context.Context, op byte, key cacheKey, payload []byte, ttl ti
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	deadline := time.Now().Add(ioTimeout)
 	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
 		deadline = limit

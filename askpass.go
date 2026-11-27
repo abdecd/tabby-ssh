@@ -31,7 +31,7 @@ func sshAskpassEnabled() bool {
 }
 
 func sshAskpassValidPassword(password []byte) bool {
-	return len(password) > 0 && len(password) <= sshAskpassMaxPassword && bytes.IndexAny(password, "\x00\r\n") < 0
+	return len(password) > 0 && len(password) <= sshAskpassMaxPassword && !bytes.ContainsAny(password, "\x00\r\n")
 }
 
 func sshAskpassOptions(args []string) []string {

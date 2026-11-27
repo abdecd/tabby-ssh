@@ -26,7 +26,7 @@ func runSCP(args []string, stdin *os.File, stderr io.Writer, launch func([]strin
 	recursive := fs.Bool("r", false, "copy directories recursively")
 	noPassword := fs.Bool("no-password", false, "do not use a saved SSH password")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: tscp --profile NAME [--config PATH] [--download] [-r] [--no-password] [--] SOURCE DESTINATION")
+		_, _ = fmt.Fprintln(stderr, "Usage: tscp --profile NAME [--config PATH] [--download] [-r] [--no-password] [--] SOURCE DESTINATION")
 	}
 	// Permit options around operands, while keeping -- a literal separator.
 	var opts, paths []string
@@ -56,7 +56,7 @@ func runSCP(args []string, stdin *os.File, stderr io.Writer, launch func([]strin
 		fs.Usage()
 		return 2
 	}
-	fail := func(err error) int { fmt.Fprintln(stderr, "tscp:", err); return 1 }
+	fail := func(err error) int { _, _ = fmt.Fprintln(stderr, "tscp:", err); return 1 }
 	file := *config
 	var err error
 	if file == "" {
@@ -74,7 +74,7 @@ func runSCP(args []string, stdin *os.File, stderr io.Writer, launch func([]strin
 	}
 	ttl, err := parseCacheTTL(os.Getenv(cacheTTLEnv))
 	if err != nil {
-		fmt.Fprintln(stderr, "tscp:", err)
+		_, _ = fmt.Fprintln(stderr, "tscp:", err)
 		return 2
 	}
 	useSavedPassword := !*noPassword && sshAskpassEnabled()
@@ -123,16 +123,16 @@ func runSCP(args []string, stdin *os.File, stderr io.Writer, launch func([]strin
 			clear(password)
 			if autoErr == nil {
 				if code != 0 {
-					fmt.Fprintln(stderr, "tscp: transfer failed; for manual authentication, retry with --no-password")
+					_, _ = fmt.Fprintln(stderr, "tscp: transfer failed; for manual authentication, retry with --no-password")
 				}
 				return code
 			}
 			if !errors.Is(autoErr, errSSHAskpassUnsupported) {
 				return fail(autoErr)
 			}
-			fmt.Fprintln(stderr, "tscp: automatic password entry unavailable; using normal SSH authentication")
+			_, _ = fmt.Fprintln(stderr, "tscp: automatic password entry unavailable; using normal SSH authentication")
 		} else if !errors.Is(err, tabby.ErrNoPassword) {
-			fmt.Fprintln(stderr, "tscp: saved SSH password unavailable:", err)
+			_, _ = fmt.Fprintln(stderr, "tscp: saved SSH password unavailable:", err)
 		}
 	}
 	clear(passphrase)
@@ -171,7 +171,7 @@ func makeSCPArgs(ssh []string, source, dest string, download, recursive bool) ([
 	// Restrict remote paths to a shell-safe subset even when an older scp uses
 	// the legacy protocol. No remote globbing or shell metacharacters are allowed.
 	if remote == "" || strings.IndexFunc(remote, func(r rune) bool {
-		return !(unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("/._-", r))
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("/._-", r)
 	}) >= 0 {
 		return nil, errors.New("remote path contains unsupported or unsafe characters")
 	}

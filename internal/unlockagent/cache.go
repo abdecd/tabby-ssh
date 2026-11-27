@@ -154,7 +154,7 @@ func serve(listener net.Listener, grace time.Duration) error {
 				go func() {
 					defer workers.Done()
 					defer func() { <-slots }()
-					defer conn.Close()
+					defer func() { _ = conn.Close() }()
 					if conn.SetDeadline(time.Now().Add(serverTimeout)) == nil && verifyClient(conn) == nil {
 						handle(conn, c)
 					}

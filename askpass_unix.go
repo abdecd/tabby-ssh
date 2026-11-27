@@ -179,7 +179,7 @@ func serveSSHAskpass(listener *net.UnixListener, root sshAskpassRoot, prompt str
 			return
 		}
 		sent := func() bool {
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			pid, ok := sshAskpassConnectionPeer(conn)
 			if !ok || !root.accepts(pid) {
 				return false
@@ -261,7 +261,7 @@ func sshAskpassHelper() (handled bool, code int) {
 	if err != nil {
 		return true, 1
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	endpoint := conn.(*net.UnixConn)
 	if pid, ok := sshAskpassConnectionPeer(endpoint); !ok || pid != launcherPID {
 		return true, 1

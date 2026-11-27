@@ -39,12 +39,12 @@ func sshAskpassConfirmHostKey(prompt string) bool {
 		if err != nil {
 			return false
 		}
-		defer in.Close()
+		defer func() { _ = in.Close() }()
 		out, err := openOutputTerminal()
 		if err != nil {
 			return false
 		}
-		defer out.Close()
+		defer func() { _ = out.Close() }()
 		if !term.IsTerminal(int(in.Fd())) {
 			return false
 		}
@@ -54,7 +54,7 @@ func sshAskpassConfirmHostKey(prompt string) bool {
 	if err != nil {
 		return false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	return term.IsTerminal(int(f.Fd())) && sshAskpassWriteHostKeyAnswer(f, f, prompt)
 }
 

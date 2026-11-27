@@ -10,7 +10,7 @@ import (
 
 var (
 	ErrNoPassword = errors.New("no saved SSH password for this profile")
-	ErrKeyring    = errors.New("Tabby uses the system keyring for saved SSH passwords")
+	ErrKeyring    = errors.New("saved Tabby SSH passwords are stored in the system keyring")
 )
 
 // PasswordNeedsUnlock only applies to a non-encrypted profile list with a

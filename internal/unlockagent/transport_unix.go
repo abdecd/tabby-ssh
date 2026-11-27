@@ -23,6 +23,8 @@ const (
 	unixLock      = "agent.lock"
 )
 
+var errUnsafe = errors.New("unlock agent: unsafe local endpoint")
+
 func endpoint() (string, error) {
 	uid := strconv.Itoa(os.Geteuid())
 	if runtimeDir := os.Getenv("XDG_RUNTIME_DIR"); runtimeDir != "" {
@@ -127,7 +129,7 @@ func dialUnix(ctx context.Context, dir string) (net.Conn, error) {
 		return nil, err
 	}
 	if err := checkUnixPeer(conn); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, err
 	}
 	return conn, nil
@@ -209,7 +211,7 @@ func openLock(dir string) (int, error) {
 	if err != nil {
 		return -1, err
 	}
-	defer unix.Close(parent)
+	defer func() { _ = unix.Close(parent) }()
 	fd, err := unix.Openat(parent, unixLock, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0600)
 	if err != nil {
 		return -1, err

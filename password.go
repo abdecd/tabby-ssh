@@ -49,7 +49,7 @@ func readSavedPassword(doc *tabby.Document, path string, p *namedProfile, passph
 
 func lookupKeyring(host, user string, port int) ([]byte, error) {
 	if runtime.GOOS != "linux" {
-		return nil, errors.New("Tabby system keyring lookup is currently supported only on Linux")
+		return nil, errors.New("looking up Tabby passwords in the system keyring is currently supported only on Linux")
 	}
 	tool, err := exec.LookPath("secret-tool")
 	if err != nil {
@@ -70,7 +70,7 @@ func lookupKeyring(host, user string, port int) ([]byte, error) {
 	if err != nil {
 		clear(out)
 		if ctx.Err() != nil || diagnostics.Len() != 0 {
-			return nil, errors.New("Tabby system keyring unavailable or locked")
+			return nil, errors.New("cannot read Tabby passwords: system keyring unavailable or locked")
 		}
 		return nil, tabby.ErrNoPassword
 	}
@@ -92,7 +92,7 @@ func openOutputTerminal() (*os.File, error) {
 		return nil, errors.New("showing a password requires a controlling terminal")
 	}
 	if !term.IsTerminal(int(f.Fd())) {
-		f.Close()
+		_ = f.Close()
 		return nil, errors.New("showing a password requires a controlling terminal")
 	}
 	return f, nil

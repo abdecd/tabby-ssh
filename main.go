@@ -60,7 +60,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		return 2
 	}
 	fail := func(err error) int {
-		fmt.Fprintln(stderr, "tssh:", err)
+		_, _ = fmt.Fprintln(stderr, "tssh:", err)
 		return 1
 	}
 	file := *path
@@ -87,7 +87,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	}
 	ttl, err := parseCacheTTL(os.Getenv(cacheTTLEnv))
 	if err != nil {
-		fmt.Fprintln(stderr, "tssh:", err)
+		_, _ = fmt.Fprintln(stderr, "tssh:", err)
 		return 2
 	}
 	if *validate {
@@ -102,7 +102,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		if err != nil {
 			return fail(err)
 		}
-		defer outputTerminal.Close()
+		defer func() { _ = outputTerminal.Close() }()
 	}
 	useSavedPassword := !*list && !*noPassword && (*show || sshAskpassEnabled())
 	load := tabby.Load
@@ -131,7 +131,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 			}
 		}
 		if len(named) == 0 {
-			fmt.Fprintln(stderr, "tssh: no saved Tabby SSH profiles")
+			_, _ = fmt.Fprintln(stderr, "tssh: no saved Tabby SSH profiles")
 		}
 		return 0
 	}
@@ -170,14 +170,14 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 			}
 			if autoErr == nil {
 				if code == 255 {
-					fmt.Fprintln(stderr, "tssh: automatic login failed; for manual authentication, retry with --no-password")
+					_, _ = fmt.Fprintln(stderr, "tssh: automatic login failed; for manual authentication, retry with --no-password")
 				}
 				return code
 			}
 			clear(password)
-			fmt.Fprintln(stderr, "tssh: automatic password entry unavailable; using normal SSH authentication")
+			_, _ = fmt.Fprintln(stderr, "tssh: automatic password entry unavailable; using normal SSH authentication")
 		} else if !errors.Is(err, tabby.ErrNoPassword) {
-			fmt.Fprintln(stderr, "tssh: saved SSH password unavailable:", err)
+			_, _ = fmt.Fprintln(stderr, "tssh: saved SSH password unavailable:", err)
 		}
 	}
 	clear(passphrase)
@@ -210,7 +210,7 @@ func splitArgs(args []string) (options, profiles []string) {
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintln(w, `Usage:
+	_, _ = fmt.Fprintln(w, `Usage:
   tssh [--config PATH] --list
   tssh [--config PATH] [--no-password] [--] PROFILE
   tssh [--config PATH] --pw [--] PROFILE
@@ -260,7 +260,7 @@ func validateUnlock(path string, stdin *os.File, stderr io.Writer, ttl time.Dura
 		return err
 	}
 	if !required {
-		fmt.Fprintln(stderr, "tssh: no encrypted Tabby Vault; no unlock needed")
+		_, _ = fmt.Fprintln(stderr, "tssh: no encrypted Tabby Vault; no unlock needed")
 		return nil
 	}
 	_, err = withUnlock(path, stdin, stderr, ttl, true, func(pass []byte) ([]tabby.Profile, error) {
@@ -287,27 +287,27 @@ func withUnlock(path string, stdin *os.File, stderr io.Writer, ttl time.Duration
 	}
 
 	if stdin == nil || !term.IsTerminal(int(stdin.Fd())) {
-		return nil, errors.New("Tabby config is locked and no interactive input terminal is available")
+		return nil, errors.New("cannot unlock Tabby config: no interactive input terminal is available")
 	}
 	fd := int(stdin.Fd())
 	for {
-		fmt.Fprint(stderr, "Tabby unlock passphrase: ")
+		_, _ = fmt.Fprint(stderr, "Tabby unlock passphrase: ")
 		passphrase, err := readPassword(fd)
-		fmt.Fprintln(stderr)
+		_, _ = fmt.Fprintln(stderr)
 		if err != nil {
 			clear(passphrase)
 			if errors.Is(err, io.EOF) {
-				return nil, errors.New("Tabby unlock cancelled")
+				return nil, errors.New("unlocking Tabby config was cancelled")
 			}
 			return nil, fmt.Errorf("cannot read Tabby unlock passphrase: %w", err)
 		}
 		if len(passphrase) == 0 {
-			return nil, errors.New("Tabby unlock cancelled")
+			return nil, errors.New("unlocking Tabby config was cancelled")
 		}
 		profiles, err := read(passphrase)
 		if errors.Is(err, tabby.ErrBadPassphrase) {
 			clear(passphrase)
-			fmt.Fprintln(stderr, "tssh: incorrect Tabby passphrase (or damaged encrypted data); try again or press Enter to cancel")
+			_, _ = fmt.Fprintln(stderr, "tssh: incorrect Tabby passphrase (or damaged encrypted data); try again or press Enter to cancel")
 			continue
 		}
 		if err == nil && ttl > 0 {
@@ -315,7 +315,7 @@ func withUnlock(path string, stdin *os.File, stderr io.Writer, ttl time.Duration
 				if refresh {
 					err = fmt.Errorf("could not update the in-memory unlock cache: %w", storeErr)
 				} else {
-					fmt.Fprintln(stderr, "tssh: could not update the in-memory unlock cache; continuing without it:", storeErr)
+					_, _ = fmt.Fprintln(stderr, "tssh: could not update the in-memory unlock cache; continuing without it:", storeErr)
 				}
 			}
 		}

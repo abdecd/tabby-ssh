@@ -26,9 +26,9 @@ func TestWindowsPipeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	if duplicate, err := listenWindows(path, sid); err == nil {
-		duplicate.Close()
+		_ = duplicate.Close()
 		t.Fatal("a duplicate pipe listener was allowed")
 	}
 	done := make(chan error, 1)
@@ -41,7 +41,7 @@ func TestWindowsPipeRoundTrip(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
 			return nil, err
 		}
@@ -69,7 +69,7 @@ func TestWindowsPipeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	pipe := windows.Handle(conn.(interface{ Fd() uintptr }).Fd())
 	sd, err := windows.GetSecurityInfo(pipe, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {

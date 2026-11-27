@@ -177,7 +177,7 @@ func testWindowsAskpassProbe() int {
 	if err != nil {
 		return 87
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if conn.SetDeadline(time.Now().Add(sshAskpassIOTimeout)) != nil {
 		return 87
 	}

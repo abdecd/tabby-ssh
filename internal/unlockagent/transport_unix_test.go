@@ -130,7 +130,7 @@ func TestUnixPermissionsAndExclusiveLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	for path, want := range map[string]os.FileMode{
 		dir: os.ModeDir | 0700, filepath.Join(dir, unixSocket): os.ModeSocket | 0600,
 		filepath.Join(dir, unixLock): 0600,
@@ -145,7 +145,7 @@ func TestUnixPermissionsAndExclusiveLock(t *testing.T) {
 	}
 	if other, err := listenUnix(dir); !errors.Is(err, errRunning) {
 		if other != nil {
-			other.Close()
+			_ = other.Close()
 		}
 		t.Fatalf("competing listener: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestUnixPermissionsAndExclusiveLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("old listener did not release endpoint: %v", err)
 	}
-	defer newListener.Close()
+	defer func() { _ = newListener.Close() }()
 	_ = l.Close()
 	if _, err := os.Lstat(filepath.Join(dir, unixSocket)); err != nil {
 		t.Fatalf("second close removed the replacement endpoint: %v", err)
@@ -195,7 +195,7 @@ func TestUnixRejectsUnsafeEndpoint(t *testing.T) {
 				}
 			}
 			if l, err := listenAgent(); err == nil {
-				l.Close()
+				_ = l.Close()
 				t.Fatal("listening on an unsafe endpoint was allowed")
 			}
 			if name != "symlink lock" {
@@ -216,7 +216,7 @@ func TestUnixMalformedAndStalledRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	done := make(chan error, 1)
 	go func() { done <- serve(listener, 100*time.Millisecond) }()
 	ctx := context.Background()
@@ -224,12 +224,12 @@ func TestUnixMalformedAndStalledRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stalled.Close()
+	defer func() { _ = stalled.Close() }()
 	malformed, err := dialUnix(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer malformed.Close()
+	defer func() { _ = malformed.Close() }()
 	if err := malformed.SetDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestUnixClientRequestDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	got := make(chan net.Conn, 1)
 	go func() { conn, _ := l.Accept(); got <- conn }()
 	_, err = Lookup("synthetic")
@@ -270,6 +270,6 @@ func TestUnixClientRequestDeadline(t *testing.T) {
 		t.Fatalf("silent server didn't time out: %v", err)
 	}
 	if c := <-got; c != nil {
-		c.Close()
+		_ = c.Close()
 	}
 }
