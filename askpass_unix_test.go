@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -25,8 +26,20 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	if filepath.Base(os.Args[0]) == "ssh" && os.Getenv("TSSH_TEST_FAKE_SSH") != "" {
-		os.Exit(testFakeSSH())
+	if len(os.Args) > 2 {
+		switch filepath.Base(os.Args[0]) {
+		case "ssh":
+			if os.Getenv("TSSH_TEST_FAKE_SSH") != "" {
+				os.Exit(testFakeSSH())
+			}
+		case "scp":
+			if os.Getenv("TSSH_TEST_FAKE_SCP") != "" {
+				os.Exit(testFakeSCP())
+			}
+		}
+	}
+	if len(os.Args) == 2 && os.Args[1] == "fake-askpass-socket-probe" && os.Getenv("TSSH_TEST_FAKE_SCP") != "" {
+		os.Exit(testFakeSCPSocketProbe())
 	}
 	if handled, code := sshAskpassHelper(); handled {
 		os.Exit(code)
@@ -53,6 +66,7 @@ func TestSSHAskpassFakeSSH(t *testing.T) {
 	t.Setenv("SSH_ASKPASS", "must-not-be-used")
 	t.Setenv("SSH_ASKPASS_REQUIRE", "never")
 	t.Setenv("SSH_ASKPASS_PROMPT", "confirm")
+	t.Setenv(sshAskpassSCPEnv, "1") // must not alter ordinary SSH attribution
 	for _, tc := range []struct {
 		mode string
 		code int
@@ -83,6 +97,124 @@ func TestSSHAskpassFakeSSH(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSCPAskpassFakeSCP(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	image, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"scp", "ssh", "unselected-ssh"} {
+		if err := os.WriteFile(filepath.Join(dir, name), image, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sshPath, err := filepath.EvalSymlinks(filepath.Join(dir, "ssh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TSSH_TEST_SCP_SSH", sshPath)
+	t.Setenv(sshAskpassSCPEnv, "unexpected-inherited-value")
+	for _, tc := range []struct {
+		mode string
+		code int
+	}{
+		{"transfer", 38},
+		{"wrong-ancestry", 39},
+		{"wrong-ssh", 40},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			if tc.mode == "wrong-ssh" && runtime.GOOS != "linux" {
+				t.Skip("checks running executable identity on Linux")
+			}
+			t.Setenv("TSSH_TEST_FAKE_SCP", tc.mode)
+			capture := filepath.Join(t.TempDir(), "socket-path")
+			t.Setenv("TSSH_TEST_SOCKET_CAPTURE", capture)
+			password := []byte(fakeSSHPassword)
+			args := []string{"-o", "HostName=LOCALHOST", "-o", "User=SomeUser", "--", "/tmp/file", "LOCALHOST:dest"}
+			code, err := launchSCPWithPassword(args, fakeSSHPrompt, password)
+			if err != nil || code != tc.code {
+				t.Fatalf("launchSCPWithPassword returned (%d, %v); want (%d, nil)", code, err, tc.code)
+			}
+			if !bytes.Equal(password, make([]byte, len(password))) {
+				t.Fatal("password bytes not cleared")
+			}
+			socket, err := os.ReadFile(capture)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Dir(string(socket))); !os.IsNotExist(err) {
+				t.Fatalf("private socket directory not removed: %v", err)
+			}
+		})
+	}
+}
+
+func testFakeSCP() int {
+	fail := func(reason string) int {
+		fmt.Fprintln(os.Stderr, "fake scp:", reason)
+		return 85
+	}
+	sshPath := os.Getenv("TSSH_TEST_SCP_SSH")
+	if os.Args[1] != "-S" || os.Args[2] != sshPath || !filepath.IsAbs(sshPath) || os.Getenv(sshAskpassSCPEnv) != "1" {
+		return fail("missing pinned SSH or SCP mode")
+	}
+	socket, helper := os.Getenv(sshAskpassSocketEnv), os.Getenv("SSH_ASKPASS")
+	if !filepath.IsAbs(socket) || !filepath.IsAbs(helper) || os.Getenv("SSH_ASKPASS_REQUIRE") != "force" {
+		return fail("askpass environment")
+	}
+	if err := os.WriteFile(os.Getenv("TSSH_TEST_SOCKET_CAPTURE"), []byte(socket), 0600); err != nil {
+		return fail("cannot capture socket path")
+	}
+	mode := os.Getenv("TSSH_TEST_FAKE_SCP")
+	if mode == "wrong-ancestry" {
+		// One hop too short, first with the real helper to exercise its
+		// mirror check, then with a raw socket request to exercise the server.
+		if out, err := exec.Command(helper, fakeSSHPrompt).Output(); len(out) != 0 || err == nil {
+			return fail("helper accepted the wrong ancestry")
+		}
+		if out, err := exec.Command(helper, "fake-askpass-socket-probe").CombinedOutput(); err != nil {
+			return fail(fmt.Sprintf("server did not reject the wrong ancestry: %v: %s", err, out))
+		}
+		return 39
+	}
+	cmd := exec.Command(sshPath, os.Args[3:]...)
+	if mode == "wrong-ssh" {
+		// Use an executable with the same argv[0], contents and topology,
+		// but a different file identity from the one selected by -S.
+		cmd.Path = filepath.Join(filepath.Dir(sshPath), "unselected-ssh")
+	}
+	cmd.Env = append(os.Environ(), "TSSH_TEST_FAKE_SSH="+mode)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok {
+			return exit.ExitCode()
+		}
+		return fail(err.Error())
+	}
+	return 0
+}
+
+func testFakeSCPSocketProbe() int {
+	socket := os.Getenv(sshAskpassSocketEnv)
+	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		return 1
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(sshAskpassIOTimeout))
+	_, _ = io.WriteString(conn, fakeSSHPrompt)
+	_ = conn.CloseWrite()
+	if out, err := io.ReadAll(conn); len(out) != 0 || os.IsTimeout(err) {
+		return 1
+	}
+	return 0
 }
 
 func TestSSHAskpassRejectsUnrepresentablePasswordAndMissingTarget(t *testing.T) {
@@ -145,6 +277,19 @@ func testFakeSSH() (code int) {
 		}
 	case "without-prompt":
 		return 255
+	case "wrong-ssh":
+		if out, err := exec.Command(helper, fakeSSHPrompt).Output(); len(out) != 0 || err == nil {
+			return fail("accepted helper of an unselected SSH executable")
+		}
+		return 40
+	}
+	if runtime.GOOS == "linux" && os.Getenv(sshAskpassSCPEnv) == "1" {
+		// Even a correct prompt from an exact grandchild of scp must not
+		// be answered if the peer is not running the launcher image.
+		unselectedHelper := filepath.Join(filepath.Dir(os.Args[0]), "unselected-ssh")
+		if out, err := exec.Command(unselectedHelper, fakeSSHPrompt).Output(); len(out) != 0 || err == nil {
+			return fail("accepted unselected askpass helper executable")
+		}
 	}
 	for _, probe := range []struct{ prompt, hint string }{
 		{"Are you sure you want to continue connecting (yes/no/[fingerprint])? ", "confirm"},

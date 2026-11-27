@@ -21,7 +21,6 @@ import (
 )
 
 const (
-	sshAskpassWindowsEnv    = "TSSH_WINDOWS_ASKPASS"
 	sshAskpassPipeEnv       = "TSSH_ASKPASS_PIPE"
 	sshAskpassPipePrefix    = `\\.\pipe\tssh-askpass-`
 	sshAskpassPipeNonceSize = 16
@@ -29,7 +28,7 @@ const (
 
 func launchSSHWithPassword(args []string, password []byte) (int, error) {
 	defer clear(password)
-	if os.Getenv(sshAskpassWindowsEnv) != "1" {
+	if !sshAskpassEnabled() {
 		return 1, errSSHAskpassUnsupported
 	}
 	path, err := exec.LookPath("ssh.exe")
@@ -38,6 +37,42 @@ func launchSSHWithPassword(args []string, password []byte) (int, error) {
 	}
 	// Opt-in uses the same PATH-selected OpenSSH as manual authentication.
 	return launchWindowsAskpass(path, args, password)
+}
+
+func launchSCPWithPassword(args []string, prompt string, password []byte) (int, error) {
+	defer clear(password)
+	if !sshAskpassEnabled() {
+		return 1, errSSHAskpassUnsupported
+	}
+	if !sshAskpassValidPassword(password) {
+		return 1, errors.New("saved SSH password cannot be represented as a single OpenSSH askpass input line")
+	}
+	path, sshPath, commandArgs, err := scpAskpassCommand(args)
+	if err != nil {
+		return 1, err
+	}
+	// Keep the selected image open without sharing write/delete access. Compare
+	// the child's kernel image to this file's native path rather than a DOS
+	// path, which may have drive-letter, extended-path or short-name aliases.
+	name, err := windows.UTF16PtrFromString(sshPath)
+	if err != nil {
+		return 1, fmt.Errorf("cannot verify the OpenSSH ssh image: %w", err)
+	}
+	image, err := windows.CreateFile(name, windows.FILE_READ_DATA|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return 1, fmt.Errorf("cannot open the OpenSSH ssh image: %w", err)
+	}
+	defer windows.CloseHandle(image)
+	var nativePath [32768]uint16
+	const volumeNameNT = 0x2 // VOLUME_NAME_NT | FILE_NAME_NORMALIZED
+	n, err := windows.GetFinalPathNameByHandle(image, &nativePath[0], uint32(len(nativePath)), volumeNameNT)
+	if err != nil {
+		return 1, fmt.Errorf("cannot resolve the OpenSSH ssh image: %w", err)
+	}
+	if n == 0 || n >= uint32(len(nativePath)) {
+		return 1, errors.New("cannot resolve the OpenSSH ssh image: invalid image path length")
+	}
+	return launchWindowsAskpassCommand(path, commandArgs, prompt, windows.UTF16ToString(nativePath[:n]), password)
 }
 
 func launchWindowsAskpass(path string, args []string, password []byte) (int, error) {
@@ -49,6 +84,12 @@ func launchWindowsAskpass(path string, args []string, password []byte) (int, err
 	if err != nil {
 		return 1, err
 	}
+	return launchWindowsAskpassCommand(path, sshAskpassOptions(args), prompt, "", password)
+}
+
+// sshImage is empty for a direct SSH session. For SCP it identifies the
+// required SSH process between the launched SCP process and the helper.
+func launchWindowsAskpassCommand(path string, args []string, prompt, sshImage string, password []byte) (int, error) {
 	helper, err := os.Executable()
 	if err != nil {
 		return 1, fmt.Errorf("cannot locate SSH askpass helper: %w", err)
@@ -74,9 +115,12 @@ func launchWindowsAskpass(path string, args []string, password []byte) (int, err
 	timeout := time.AfterFunc(time.Until(expires), func() { _ = listener.Close() })
 	defer timeout.Stop()
 
-	cmd := exec.Command(path, sshAskpassOptions(args)...)
+	cmd := exec.Command(path, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = sshAskpassEnv(os.Environ(), helper, sshAskpassPipeEnv, pipe)
+	if sshImage != "" {
+		cmd.Env = append(cmd.Env, sshAskpassSCPEnv+"=1")
+	}
 	// Share the parent's console. Ctrl+C is also delivered to OpenSSH.
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)
@@ -84,20 +128,22 @@ func launchWindowsAskpass(path string, args []string, password []byte) (int, err
 	if err := cmd.Start(); err != nil {
 		return 1, fmt.Errorf("cannot launch OpenSSH: %w", err)
 	}
-	sshPID := uint32(cmd.Process.Pid)
-	sshProcess, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, sshPID)
+	// Start holds the original process handle until Wait, so this PID cannot
+	// be reused while we open our own handle for the verifier.
+	rootPID := uint32(cmd.Process.Pid)
+	root, err := windowsAskpassOpenProcess(rootPID)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		return 1, fmt.Errorf("cannot verify the OpenSSH process: %w", err)
 	}
-	defer windows.CloseHandle(sshProcess)
+	defer windows.CloseHandle(root)
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
 		defer listener.Close()
 		defer clear(password)
-		serveWindowsAskpass(listener, sshPID, sshProcess, user.User.Sid, expires, prompt, password)
+		serveWindowsAskpass(listener, rootPID, root, user.User.Sid, expires, prompt, sshImage, password)
 	}()
 	err = cmd.Wait()
 	_ = listener.Close()
@@ -112,7 +158,7 @@ func launchWindowsAskpass(path string, args []string, password []byte) (int, err
 	return 1, fmt.Errorf("cannot wait for OpenSSH: %w", err)
 }
 
-func serveWindowsAskpass(listener net.Listener, sshPID uint32, sshProcess windows.Handle, sid *windows.SID, expires time.Time, prompt string, password []byte) {
+func serveWindowsAskpass(listener net.Listener, rootPID uint32, root windows.Handle, sid *windows.SID, expires time.Time, prompt, sshImage string, password []byte) {
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -121,15 +167,20 @@ func serveWindowsAskpass(listener net.Listener, sshPID uint32, sshProcess window
 		sent := func() bool {
 			defer conn.Close()
 			pid, ok := windowsAskpassPipePID(conn, false)
-			if !ok || pid == sshPID || !windowsAskpassChild(pid, sshPID, sshProcess, sid) {
+			if !ok {
 				return false
 			}
+			peer := windowsAskpassOpenPeer(pid, rootPID, root, sid, sshImage)
+			if peer == nil {
+				return false
+			}
+			defer peer.close()
 			now := time.Now()
 			deadline := now.Add(sshAskpassIOTimeout)
 			if expires.Before(deadline) {
 				deadline = expires
 			}
-			if !now.Before(expires) || conn.SetDeadline(deadline) != nil || !windowsAskpassReadPrompt(conn, prompt) || !time.Now().Before(expires) {
+			if !now.Before(expires) || conn.SetDeadline(deadline) != nil || !windowsAskpassReadPrompt(conn, prompt) || !peer.live(root) || !time.Now().Before(expires) {
 				return false
 			}
 			var size [2]byte
@@ -164,19 +215,68 @@ func windowsAskpassPipePID(conn net.Conn, server bool) (uint32, bool) {
 	return pid, err == nil && pid != 0
 }
 
-func windowsAskpassChild(pid, parentPID uint32, parent windows.Handle, sid *windows.SID) bool {
-	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+func windowsAskpassOpenProcess(pid uint32) (windows.Handle, error) {
+	return windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.SYNCHRONIZE, false, pid)
+}
+
+type windowsAskpassPeer struct {
+	helper windows.Handle
+	ssh    windows.Handle // only set for SCP, where ssh is the intermediary
+}
+
+func (peer *windowsAskpassPeer) close() {
+	windows.CloseHandle(peer.helper)
+	if peer.ssh != 0 {
+		windows.CloseHandle(peer.ssh)
+	}
+}
+
+func (peer *windowsAskpassPeer) live(root windows.Handle) bool {
+	return windowsAskpassProcessLive(peer.helper) && (peer.ssh == 0 || windowsAskpassProcessLive(peer.ssh)) && windowsAskpassProcessLive(root)
+}
+
+// Keep verified process handles open until the attempt ends so their PIDs
+// cannot be reused between checking ancestry and writing the password.
+func windowsAskpassOpenPeer(pid, rootPID uint32, root windows.Handle, sid *windows.SID, sshImage string) (verified *windowsAskpassPeer) {
+	if pid == rootPID {
+		return nil
+	}
+	helper, err := windowsAskpassOpenProcess(pid)
 	if err != nil {
-		return false
+		return nil
 	}
-	defer windows.CloseHandle(process)
-	actualParent, err := windowsAskpassParent(process)
-	// Also match the image to this executable, not just the user's SID.
-	if err != nil || actualParent != parentPID || !windowsAskpassSameImageAndUser(process, sid) {
-		return false
+	peer := &windowsAskpassPeer{helper: helper}
+	defer func() {
+		if verified == nil {
+			peer.close()
+		}
+	}()
+	parent, err := windowsAskpassParent(helper)
+	if err != nil || parent == 0 || parent == pid || !windowsAskpassSameImageAndUser(helper, sid) {
+		return nil
 	}
-	status, err := windows.WaitForSingleObject(parent, 0)
-	return err == nil && status == uint32(windows.WAIT_TIMEOUT) && windowsAskpassCreatedAfter(process, parent)
+	if sshImage == "" {
+		if parent != rootPID || !windowsAskpassCreatedAfter(helper, root) || !peer.live(root) {
+			return nil
+		}
+		return peer
+	}
+	// Require exactly helper -> pinned ssh -> launched scp, not simply
+	// a descendant of scp (or a direct child that happens to be our image).
+	if parent == rootPID {
+		return nil
+	}
+	peer.ssh, err = windowsAskpassOpenProcess(parent)
+	if err != nil {
+		return nil
+	}
+	grandparent, err := windowsAskpassParent(peer.ssh)
+	if err != nil || grandparent != rootPID || !windowsAskpassSameUser(root, sid) || !windowsAskpassSameUser(peer.ssh, sid) ||
+		windowsAskpassImage(peer.ssh, windows.PROCESS_NAME_NATIVE) != sshImage ||
+		!windowsAskpassCreatedAfter(helper, peer.ssh) || !windowsAskpassCreatedAfter(peer.ssh, root) || !peer.live(root) {
+		return nil
+	}
+	return peer
 }
 
 func windowsAskpassParent(process windows.Handle) (uint32, error) {
@@ -193,28 +293,41 @@ func windowsAskpassCreatedAfter(child, parent windows.Handle) bool {
 		childStart.Nanoseconds() >= parentStart.Nanoseconds()
 }
 
-func windowsAskpassSameImageAndUser(process windows.Handle, sid *windows.SID) bool {
+func windowsAskpassLiveLink(child, parent windows.Handle) bool {
+	return windowsAskpassCreatedAfter(child, parent) && windowsAskpassProcessLive(child) && windowsAskpassProcessLive(parent)
+}
+
+func windowsAskpassProcessLive(process windows.Handle) bool {
+	status, err := windows.WaitForSingleObject(process, 0)
+	return err == nil && status == uint32(windows.WAIT_TIMEOUT)
+}
+
+func windowsAskpassSameUser(process windows.Handle, sid *windows.SID) bool {
 	var token windows.Token
 	if windows.OpenProcessToken(process, windows.TOKEN_QUERY, &token) != nil {
 		return false
 	}
 	defer token.Close()
 	user, err := token.GetTokenUser()
-	if err != nil || !sid.Equals(user.User.Sid) {
+	return err == nil && sid.Equals(user.User.Sid)
+}
+
+func windowsAskpassImage(process windows.Handle, flags uint32) string {
+	buf := make([]uint16, 32768)
+	size := uint32(len(buf))
+	if windows.QueryFullProcessImageName(process, flags, &buf[0], &size) != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:size])
+}
+
+func windowsAskpassSameImageAndUser(process windows.Handle, sid *windows.SID) bool {
+	if !windowsAskpassSameUser(process, sid) {
 		return false
 	}
 	// Query the kernel's image path on both sides to compare like with like.
-	image := func(p windows.Handle) string {
-		buf := make([]uint16, 32768)
-		size := uint32(len(buf))
-		if windows.QueryFullProcessImageName(p, 0, &buf[0], &size) != nil {
-			return ""
-		}
-		return windows.UTF16ToString(buf[:size])
-	}
-	a := image(process)
-	b := image(windows.CurrentProcess())
-	return a != "" && strings.EqualFold(a, b)
+	image := windowsAskpassImage(process, 0)
+	return image != "" && strings.EqualFold(image, windowsAskpassImage(windows.CurrentProcess(), 0))
 }
 
 func windowsAskpassReadPrompt(r io.Reader, prompt string) bool {
@@ -253,17 +366,50 @@ func runWindowsAskpassHelper(pipe string) bool {
 	if len(prompt) > 65535 || !strings.HasSuffix(prompt, "'s password: ") || strings.ContainsAny(prompt, "\r\n") {
 		return false
 	}
-	sshPID, err := windowsAskpassParent(windows.CurrentProcess())
-	if err != nil || sshPID == 0 {
+	helper := windows.CurrentProcess()
+	helperPID := windows.GetCurrentProcessId()
+	sshPID, err := windowsAskpassParent(helper)
+	if err != nil || sshPID == 0 || sshPID == helperPID {
 		return false
 	}
-	sshProcess, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, sshPID)
+	sshProcess, err := windowsAskpassOpenProcess(sshPID)
 	if err != nil {
 		return false
 	}
 	defer windows.CloseHandle(sshProcess)
-	launcherPID, err := windowsAskpassParent(sshProcess)
-	if err != nil || launcherPID == 0 || !windowsAskpassCreatedAfter(windows.CurrentProcess(), sshProcess) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil || !windowsAskpassLiveLink(helper, sshProcess) {
+		return false
+	}
+	launcherChild, launcherChildPID := sshProcess, sshPID
+	if os.Getenv(sshAskpassSCPEnv) == "1" {
+		// Mirror the server's exact depth. The server has the pinned SSH
+		// image; here authenticate the chain to the same-image pipe server.
+		scpPID, err := windowsAskpassParent(sshProcess)
+		if err != nil || scpPID == 0 || scpPID == sshPID || scpPID == helperPID {
+			return false
+		}
+		scp, err := windowsAskpassOpenProcess(scpPID)
+		if err != nil {
+			return false
+		}
+		defer windows.CloseHandle(scp)
+		if !windowsAskpassSameUser(sshProcess, user.User.Sid) || !windowsAskpassSameUser(scp, user.User.Sid) ||
+			!windowsAskpassLiveLink(sshProcess, scp) {
+			return false
+		}
+		launcherChild, launcherChildPID = scp, scpPID
+	}
+	launcherPID, err := windowsAskpassParent(launcherChild)
+	if err != nil || launcherPID == 0 || launcherPID == launcherChildPID || launcherPID == sshPID || launcherPID == helperPID {
+		return false
+	}
+	launcher, err := windowsAskpassOpenProcess(launcherPID)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(launcher)
+	if !windowsAskpassSameImageAndUser(launcher, user.User.Sid) || !windowsAskpassLiveLink(launcherChild, launcher) {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sshAskpassIOTimeout)
@@ -276,16 +422,7 @@ func runWindowsAskpassHelper(pipe string) bool {
 	}
 	defer conn.Close()
 	pid, ok := windowsAskpassPipePID(conn, true)
-	if !ok || pid != launcherPID {
-		return false
-	}
-	launcher, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return false
-	}
-	defer windows.CloseHandle(launcher)
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil || !windowsAskpassSameImageAndUser(launcher, user.User.Sid) || !windowsAskpassCreatedAfter(sshProcess, launcher) {
+	if !ok || pid != launcherPID || !windowsAskpassProcessLive(sshProcess) || !windowsAskpassLiveLink(launcherChild, launcher) {
 		return false
 	}
 	if conn.SetDeadline(time.Now().Add(sshAskpassIOTimeout)) != nil {

@@ -19,24 +19,33 @@ sudo pacman -U ./dist/tabby-ssh-cli-0.1.0-1-x86_64.pkg.tar.zst
 sudo apt install ./dist/tabby-ssh-cli_0.1.0-1_amd64.deb
 ```
 
-On **Windows**, run `tabby-ssh-cli-0.1.0-windows-amd64.exe` or its `arm64` counterpart. SSH connections use `ssh.exe` on `PATH`.
+On **Windows**, use `tssh.exe` and `tscp.exe` in `dist/tabby-ssh-cli-0.1.0-windows-amd64/` (or the `arm64` directory). SSH connections use `ssh.exe` on `PATH`.
 
-Build locally with `go build -o tssh .` (Go 1.24+; use `tssh.exe` on Windows). `make arch`, `make deb`, and `make windows` write their outputs to `dist/`.
+Build locally with `go build -o tssh .` (Go 1.24+), then create `tscp` as a symlink to `tssh` on Unix. On Windows, build `tssh.exe` and copy it to `tscp.exe`. Both names must be on `PATH`. `make arch`, `make deb`, and `make windows` write their outputs to `dist/`.
 
 ## Use
 
 ```bash
-tssh --list            # List saved profiles
-tssh "Build server"    # Connect by name
-tssh -v                # Unlock Tabby Vault or refresh its cache
-tssh -k                # Clear the current config's unlock cache
+tssh --list              # List saved profiles
+tssh "Build server"      # Connect by name
+tssh -v                  # Unlock Tabby Vault or refresh its cache
+tssh -k                  # Clear the current config's unlock cache
+tssh "Build server" --pw # Show the saved SSH login password in your terminal
 ```
 
-Linux packages include Bash Tab completion. For fully encrypted configs, run `tssh -v` before completing profile names.
+Transfer files with the same saved profile:
 
-- `tssh "Build server" --pw` shows the saved **SSH login password** in your terminal.
+```bash
+tscp --profile "Build server" ./report.txt /tmp/report.txt          # Upload
+tscp --profile "Build server" -r ./data /tmp/data                    # Upload a directory
+tscp --profile "Build server" --download /tmp/report.txt ./report.txt # Download
+```
+
+`tscp --profile 'name' [-r] [--download] [--no-password] source destination` uploads by default; `--download` reverses the direction, and `-r` transfers directories recursively. In this initial version, remote paths may contain only letters, digits, `/`, `.`, `_`, and `-`; spaces and `~` are not supported. Linux packages install both command names; Bash Tab completion is provided for `tssh`. For fully encrypted configs, run `tssh -v` before completing profile names.
+
 - `tssh "Build server" --no-password` uses OpenSSH’s normal authentication.
-- On Windows, set `$env:TSSH_WINDOWS_ASKPASS = '1'` in PowerShell to try [automatic password entry](docs/usage.md#experimental-password-entry-on-windows).
+- On Linux and macOS, `tscp` uses Tabby’s saved SSH password when available, after OpenSSH verifies the host key. Use `tscp --no-password` for manual authentication or to verify a new host.
+- For both commands on Windows, set `$env:TSSH_WINDOWS_ASKPASS = '1'` in PowerShell to try [automatic password entry](docs/usage.md#experimental-password-entry-on-windows).
 - The **Vault unlock passphrase** is cached in memory for 30 minutes by default. Set `TSSH_CACHE_TTL=5m` for a shorter cache or `TSSH_CACHE_TTL=0` to turn caching off for this command.
 
 [Setup, configuration, and compatibility](docs/usage.md) · [MIT License](LICENSE)

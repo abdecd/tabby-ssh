@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -35,4 +36,25 @@ func sshAskpassParent(pid int) (int, error) {
 		return 0, errors.New("cannot establish SSH askpass process ancestry")
 	}
 	return strconv.Atoi(fields[1])
+}
+
+// Compare the running executables' device and inode with the pinned SSH
+// and launcher binaries. /proc/<pid>/exe uses the kernel's executable reference,
+// rather than argv[0], symlink text, or the mutable process name.
+func sshAskpassSCPExecutableCheck(sshPath string) (func(sshPID, helperPID int) bool, error) {
+	ssh, err := os.Stat(sshPath)
+	if err != nil {
+		return nil, fmt.Errorf("cannot identify OpenSSH ssh executable: %w", err)
+	}
+	helper, err := os.Stat("/proc/self/exe")
+	if err != nil {
+		return nil, fmt.Errorf("cannot identify running SSH askpass executable: %w", err)
+	}
+	matches := func(pid int, target os.FileInfo) bool {
+		exe, err := os.Stat("/proc/" + strconv.Itoa(pid) + "/exe")
+		return err == nil && os.SameFile(exe, target)
+	}
+	return func(sshPID, helperPID int) bool {
+		return matches(sshPID, ssh) && matches(helperPID, helper)
+	}, nil
 }

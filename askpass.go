@@ -3,7 +3,11 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -18,7 +22,13 @@ const (
 	sshAskpassMaxPassword = 1022
 	sshAskpassIOTimeout   = 3 * time.Second
 	sshAskpassLifetime    = 2 * time.Minute
+	sshAskpassWindowsEnv  = "TSSH_WINDOWS_ASKPASS"
+	sshAskpassSCPEnv      = "TSSH_ASKPASS_SCP"
 )
+
+func sshAskpassEnabled() bool {
+	return runtime.GOOS != "windows" || os.Getenv(sshAskpassWindowsEnv) == "1"
+}
 
 func sshAskpassValidPassword(password []byte) bool {
 	return len(password) > 0 && len(password) <= sshAskpassMaxPassword && bytes.IndexAny(password, "\x00\r\n") < 0
@@ -31,6 +41,7 @@ func sshAskpassOptions(args []string) []string {
 	// Running a nested SSH/ProxyCommand also makes askpass attribution unsafe.
 	return append([]string{
 		"-o", "StrictHostKeyChecking=yes",
+		"-o", "NoHostAuthenticationForLocalhost=no",
 		"-o", "VerifyHostKeyDNS=no",
 		"-o", "ControlMaster=no",
 		"-o", "ControlPath=none",
@@ -83,10 +94,39 @@ func sshAskpassEnv(parent []string, helper, endpointVar, endpoint string) []stri
 			name = strings.ToUpper(name)
 		}
 		switch name {
-		case "TSSH_ASKPASS_SOCKET", "TSSH_ASKPASS_PIPE", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SSH_ASKPASS_PROMPT":
+		case "TSSH_ASKPASS_SOCKET", "TSSH_ASKPASS_PIPE", sshAskpassSCPEnv, "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SSH_ASKPASS_PROMPT":
 			continue
 		}
 		env = append(env, entry)
 	}
 	return append(env, endpointVar+"="+endpoint, "SSH_ASKPASS="+helper, "SSH_ASKPASS_REQUIRE=force")
+}
+
+// Select both executables ourselves. Besides avoiding a second PATH lookup,
+// -S makes the executable of the intermediate SSH process predictable for
+// the server-side askpass check.
+func scpAskpassCommand(args []string) (path, sshPath string, commandArgs []string, err error) {
+	find := func(name string) (string, error) {
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		p, err := exec.LookPath(name)
+		if err != nil {
+			return "", err
+		}
+		p, err = filepath.Abs(p)
+		if err != nil {
+			return "", err
+		}
+		return filepath.EvalSymlinks(p)
+	}
+	path, err = find("scp")
+	if err != nil {
+		return "", "", nil, fmt.Errorf("cannot locate OpenSSH scp: %w", err)
+	}
+	sshPath, err = find("ssh")
+	if err != nil {
+		return "", "", nil, fmt.Errorf("cannot locate OpenSSH ssh for scp: %w", err)
+	}
+	return path, sshPath, append([]string{"-S", sshPath}, sshAskpassOptions(args)...), nil
 }

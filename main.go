@@ -28,6 +28,9 @@ func main() {
 		}
 		return
 	}
+	if strings.EqualFold(strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"), "tscp") {
+		os.Exit(runSCP(os.Args[1:], os.Stdin, os.Stderr, launchSCP, launchSCPWithPassword))
+	}
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, launchSSH))
 }
 
@@ -101,8 +104,9 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		}
 		defer outputTerminal.Close()
 	}
+	useSavedPassword := !*list && !*noPassword && (*show || sshAskpassEnabled())
 	load := tabby.Load
-	if !*list && !*noPassword {
+	if useSavedPassword {
 		load = tabby.LoadForPassword
 	}
 	doc, err := load(file)
@@ -112,7 +116,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	var passphrase []byte
 	defer func() { clear(passphrase) }()
 	var retained *[]byte
-	if !*list && !*noPassword {
+	if useSavedPassword {
 		retained = &passphrase
 	}
 	profiles, err := readProfiles(doc, file, stdin, stderr, retained, ttl)
@@ -151,7 +155,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	if err != nil {
 		return fail(err)
 	}
-	if !*noPassword && (p.profile.Options.Auth == "" || p.profile.Options.Auth == "password") {
+	if useSavedPassword && (p.profile.Options.Auth == "" || p.profile.Options.Auth == "password") {
 		password, err := readSavedPassword(doc, file, p, passphrase, stdin, stderr, ttl)
 		clear(passphrase)
 		if err == nil {

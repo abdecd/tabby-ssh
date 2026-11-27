@@ -30,6 +30,7 @@ install -d -m 0755 -- "$pkgdir/DEBIAN" "$pkgdir/usr/bin"
 GOTOOLCHAIN=local GOWORK=off GOFLAGS= CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOAMD64=v1 GOARM64=v8.0 \
     go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w' -o "$pkgdir/usr/bin/tssh" .
 chmod 0755 -- "$pkgdir/usr/bin/tssh"
+ln -s tssh "$pkgdir/usr/bin/tscp"
 install -Dm644 -- completions/tssh.bash "$pkgdir/usr/share/bash-completion/completions/tssh"
 
 (

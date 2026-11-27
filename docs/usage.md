@@ -10,7 +10,7 @@
 - **Debian / Ubuntu:** install `dpkg-deb` (provided by `dpkg`). Run `make deb` to build both `amd64` and `arm64`; use `make deb-amd64` or `make deb-arm64` for just one.
 - **Windows:** run `make windows` for both `.exe` builds, or `make windows-amd64` / `make windows-arm64` for one.
 
-Build outputs go to `dist/`. Linux packages install `/usr/bin/tssh` and a Bash completion script. With `bash-completion` enabled, Bash loads it on demand. For a manual build, put the binary on `PATH` and run `source completions/tssh.bash` to enable completion for the current shell.
+Build outputs go to `dist/`. Linux packages install `/usr/bin/tssh`, a `/usr/bin/tscp` link to it, and a Bash completion script for `tssh`. With `bash-completion` enabled, Bash loads it on demand. For a manual build, put the binary on `PATH` and run `source completions/tssh.bash` to enable completion for the current shell.
 
 ## Configuration
 
@@ -30,20 +30,21 @@ Use `tssh --config /path/to/config.yaml --list` to select a file or `TABBY_CONFI
 - `tssh -v` validates without contacting any SSH host and refreshes the TTL. Ordinary reads, including completion, do not refresh it. `TSSH_CACHE_TTL=5m tssh -v` applies a new TTL; just changing the setting does not shorten an existing entry. With `TSSH_CACHE_TTL=0`, `-v` validates without reading or writing the cache, and completion cannot list fully encrypted profiles.
 - `tssh -k --config /path/to/config.yaml` clears the entry for that file. An absent entry is not an error. This does not disconnect SSH sessions or delete saved passwords.
 - `--show-password` remains an alias for `--pw`. Passwords are displayed on the controlling terminal and can appear in scrollback, logs, or recordings.
-- Automatic password entry needs OpenSSH 8.4+ on Linux or macOS and only works with SSH `password` authentication, not MFA or keyboard-interactive. OpenSSH must accept the host key before the password is sent. Windows defaults to manual entry; see the experimental option below.
+- Automatic password entry for `tssh` and `tscp` needs OpenSSH 8.4+ on Linux or macOS and only works with SSH `password` authentication, not MFA or keyboard-interactive. OpenSSH must accept the host key before the password is sent. Windows defaults to manual entry; see the experimental option below.
 - Without a Vault, `tssh` can read existing Linux keyring entries via `secret-tool` (`libsecret-tools` on Debian / Ubuntu, `libsecret` on Arch). It never modifies the keyring.
 
 ## Experimental password entry on Windows
 
-Set `TSSH_WINDOWS_ASKPASS=1` to try automatic password entry with the `ssh.exe` on `PATH`, including the one bundled with Git for Windows. Check the selection with `(Get-Command ssh.exe).Source` in PowerShell. The client must support `SSH_ASKPASS_REQUIRE=force` and launch the helper directly. The password comes from Tabby Vault or the profile configuration.
+Both `tssh` and `tscp` default to normal OpenSSH authentication on Windows. Set `TSSH_WINDOWS_ASKPASS=1` to try automatic password entry for both commands with the `ssh.exe` on `PATH` (including the one bundled with Git for Windows). `tscp` also needs `scp.exe` on `PATH`. Check the selected clients with `Get-Command ssh.exe, scp.exe` in PowerShell. The client must support `SSH_ASKPASS_REQUIRE=force` and launch the helper directly. The password comes from Tabby Vault or the profile configuration.
 
 ```powershell
 $env:TSSH_WINDOWS_ASKPASS = '1'
 .\tssh.exe 'Build server'
+.\tscp.exe --profile 'Build server' ./report.txt /tmp/report.txt
 Remove-Item Env:TSSH_WINDOWS_ASKPASS
 ```
 
-Native Windows validation is pending. To test locally, use a test account and a known host key. Use `--no-password` to verify a new host fingerprint or to use OpenSSH authentication directly.
+Native Windows validation is pending. To test locally, use a test account and a known host key. Use `--no-password` with either command to verify a new host fingerprint or to use OpenSSH authentication directly.
 
 ## Compatibility
 

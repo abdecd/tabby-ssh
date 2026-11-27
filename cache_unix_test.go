@@ -77,6 +77,22 @@ func TestCacheCLI(t *testing.T) {
 	if out, _ := cli(0, "--config", alias, "--list"); !strings.Contains(out, "Encrypted fixture") {
 		t.Fatal("changing TTL retroactively changed the existing cache")
 	}
+	// The same Vault cache unlocks a saved password for file transfers.
+	var scpDiagnostics bytes.Buffer
+	called := false
+	code := runSCP([]string{"--config", alias, "--profile", "Encrypted fixture", "src", "dst"}, nil, &scpDiagnostics, func([]string) (int, error) {
+		t.Fatal("encrypted fixture did not use saved SSH password")
+		return 1, nil
+	}, func(_ []string, prompt string, password []byte) (int, error) {
+		called = true
+		if prompt != "group-user@encrypted.example.test's password: " || string(password) != "IGNORE-CONFIG-PASSWORD" {
+			t.Fatal("unexpected encrypted fixture credential")
+		}
+		return 0, nil
+	})
+	if !called || code != 0 {
+		t.Fatalf("tscp exit %d: %s", code, &scpDiagnostics)
+	}
 	cli(0, "-v", "--config", alias)
 	// The old minute-long entry must expire with the newly requested TTL.
 	time.Sleep(150 * time.Millisecond)

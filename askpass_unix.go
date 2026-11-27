@@ -39,9 +39,34 @@ func launchSSHWithPassword(args []string, password []byte) (int, error) {
 	if err != nil {
 		return 1, errors.New("OpenSSH executable ssh not found in PATH")
 	}
+	return launchUnixWithAskpass(exec.Command(path, sshAskpassOptions(args)...), "OpenSSH", "", prompt, password)
+}
+
+// launchSCPWithPassword uses a pinned absolute ssh executable and one extra
+// process ancestry hop. As with SSH, it consumes password on every return.
+func launchSCPWithPassword(args []string, prompt string, password []byte) (int, error) {
+	defer clear(password)
+	if !sshAskpassValidPassword(password) {
+		return 1, errors.New("saved SSH password cannot be represented as a single OpenSSH askpass input line")
+	}
+	path, sshPath, commandArgs, err := scpAskpassCommand(args)
+	if err != nil {
+		return 1, err
+	}
+	return launchUnixWithAskpass(exec.Command(path, commandArgs...), "OpenSSH scp", sshPath, prompt, password)
+}
+
+func launchUnixWithAskpass(cmd *exec.Cmd, name, scpSSHPath, prompt string, password []byte) (int, error) {
 	helper, err := os.Executable()
 	if err != nil {
 		return 1, fmt.Errorf("cannot locate SSH askpass helper: %w", err)
+	}
+	root := sshAskpassRoot{scp: scpSSHPath != ""}
+	if root.scp {
+		root.checkExecutables, err = sshAskpassSCPExecutableCheck(scpSSHPath)
+		if err != nil {
+			return 1, err
+		}
 	}
 	// A short private directory below the system sticky directory avoids
 	// inheriting a caller-chosen TMPDIR or exceeding sun_path on macOS.
@@ -67,33 +92,39 @@ func launchSSHWithPassword(args []string, password []byte) (int, error) {
 		return 1, fmt.Errorf("cannot set SSH askpass deadline: %w", err)
 	}
 
-	cmd := exec.Command(path, sshAskpassOptions(args)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	cmd.Env = sshAskpassEnv(os.Environ(), helper, sshAskpassSocketEnv, socket)
-	// Keep ssh in the foreground terminal's original process group (no
+	if root.scp {
+		cmd.Env = append(cmd.Env, sshAskpassSCPEnv+"=1")
+	}
+	// Keep the command in the foreground terminal's original process group (no
 	// detached session, PTY, or stdin pipe). The wrapper stays alive to serve
 	// askpass, and also forwards signals addressed to the wrapper directly.
 	signals := make(chan os.Signal, 4)
 	signal.Notify(signals, os.Interrupt, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGTERM)
 	defer signal.Stop(signals)
 	if err := cmd.Start(); err != nil {
-		return 1, fmt.Errorf("cannot launch OpenSSH: %w", err)
+		return 1, fmt.Errorf("cannot launch %s: %w", name, err)
 	}
+	root.process = cmd.Process
 	served := make(chan struct{})
 	go func() {
 		defer close(served)
 		defer cleanup()
 		defer clear(password)
-		serveSSHAskpass(listener, cmd.Process.Pid, prompt, password)
+		serveSSHAskpass(listener, root, prompt, password)
 	}()
 	wait := make(chan error, 1)
-	go func() { wait <- cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		cleanup()
+		wait <- err
+	}()
 	for {
 		select {
 		case sig := <-signals:
 			_ = cmd.Process.Signal(sig)
 		case err := <-wait:
-			cleanup()
 			<-served
 			if err == nil {
 				return 0, nil
@@ -105,12 +136,44 @@ func launchSSHWithPassword(args []string, password []byte) (int, error) {
 				}
 				return exit.ExitCode(), nil
 			}
-			return 1, fmt.Errorf("cannot wait for OpenSSH: %w", err)
+			return 1, fmt.Errorf("cannot wait for %s: %w", name, err)
 		}
 	}
 }
 
-func serveSSHAskpass(listener *net.UnixListener, sshPID int, prompt string, password []byte) {
+type sshAskpassRoot struct {
+	process          *os.Process
+	scp              bool
+	checkExecutables func(sshPID, helperPID int) bool
+}
+
+func (root sshAskpassRoot) accepts(helperPID int) bool {
+	if helperPID == root.process.Pid {
+		return false
+	}
+	sshPID, err := sshAskpassParent(helperPID)
+	if err != nil || sshPID <= 1 || sshPID == helperPID {
+		return false
+	}
+	if !root.scp {
+		return sshPID == root.process.Pid
+	}
+	if sshPID == root.process.Pid {
+		return false
+	}
+	scpPID, err := sshAskpassParent(sshPID)
+	if err != nil || scpPID != root.process.Pid {
+		return false
+	}
+	// Keep the scp PID tied to the actual process we started, not just
+	// a matching numeric PID if scp is reaped while a request is pending.
+	parent, err := sshAskpassParent(scpPID)
+	return err == nil && parent == os.Getpid() &&
+		(root.checkExecutables == nil || root.checkExecutables(sshPID, helperPID)) &&
+		root.process.Signal(syscall.Signal(0)) == nil
+}
+
+func serveSSHAskpass(listener *net.UnixListener, root sshAskpassRoot, prompt string, password []byte) {
 	for {
 		conn, err := listener.AcceptUnix()
 		if err != nil {
@@ -119,10 +182,7 @@ func serveSSHAskpass(listener *net.UnixListener, sshPID int, prompt string, pass
 		sent := func() bool {
 			defer conn.Close()
 			pid, ok := sshAskpassConnectionPeer(conn)
-			if !ok || pid == sshPID {
-				return false
-			}
-			if parent, err := sshAskpassParent(pid); err != nil || parent != sshPID {
+			if !ok || !root.accepts(pid) {
 				return false
 			}
 			if err := conn.SetDeadline(time.Now().Add(sshAskpassIOTimeout)); err != nil {
@@ -133,6 +193,11 @@ func serveSSHAskpass(listener *net.UnixListener, sshPID int, prompt string, pass
 			request := make([]byte, len(prompt)+1)
 			n, err := io.ReadFull(conn, request)
 			if !errors.Is(err, io.ErrUnexpectedEOF) || string(request[:n]) != prompt {
+				return false
+			}
+			// Check the SCP chain again at the point of disclosure: a process
+			// may have exited or exec'd while the peer was sending the prompt.
+			if root.scp && !root.accepts(pid) {
 				return false
 			}
 			// Never reissue the password even if a write only partially
@@ -182,9 +247,16 @@ func sshAskpassHelper() (handled bool, code int) {
 	if sshPID <= 1 {
 		return true, 1
 	}
-	launcherPID, err := sshAskpassParent(sshPID)
-	if err != nil {
+	rootPID, err := sshAskpassParent(sshPID)
+	if err != nil || rootPID <= 1 || rootPID == sshPID {
 		return true, 1
+	}
+	launcherPID := rootPID
+	if os.Getenv(sshAskpassSCPEnv) == "1" {
+		launcherPID, err = sshAskpassParent(rootPID)
+		if err != nil || launcherPID <= 1 || launcherPID == rootPID || launcherPID == sshPID {
+			return true, 1
+		}
 	}
 	conn, err := net.DialTimeout("unix", socket, sshAskpassIOTimeout)
 	if err != nil {

@@ -43,5 +43,6 @@ check() {
 
 package() {
     install -Dm755 "$srcdir/tssh" "$pkgdir/usr/bin/tssh"
+    ln -s tssh "$pkgdir/usr/bin/tscp"
     install -Dm644 "$srcdir/tabby-ssh-source/completions/tssh.bash" "$pkgdir/usr/share/bash-completion/completions/tssh"
 }
