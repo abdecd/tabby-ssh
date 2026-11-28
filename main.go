@@ -98,6 +98,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	}
 	var outputTerminal *os.File
 	if *show {
+		ttl = 0
 		outputTerminal, err = openOutputTerminal()
 		if err != nil {
 			return fail(err)
