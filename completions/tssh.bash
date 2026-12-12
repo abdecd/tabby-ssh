@@ -26,8 +26,8 @@ _tssh_completion() {
                 config=(--config "$(_tssh_unquote_path "${COMP_WORDS[i]}")")
                 ;;
             --config=*|-config=*) config=(--config "$(_tssh_unquote_path "${word#*=}")") ;;
-            --pw|-pw|--show-password|-show-password|--no-password|-no-password|\
-            --pw=*|-pw=*|--show-password=*|-show-password=*|--no-password=*|-no-password=*)
+            --pw|-pw|--show-password|-show-password|--skip-saved-password|-skip-saved-password|\
+            --pw=*|-pw=*|--show-password=*|-show-password=*|--skip-saved-password=*|-skip-saved-password=*)
                 wants_profile=1
                 # With the default COMP_WORDBREAKS, a Go bool assignment can
                 # arrive in three pieces: flag, '=', and value.
@@ -83,7 +83,7 @@ _tssh_completion() {
     if ((!literal)) && { [[ $cur == -* ]] || ((has_profile)); }; then
         local -a flags=(--config --help)
         if ((!wants_profile)); then
-            flags+=(--pw --show-password --no-password)
+            flags+=(--pw --show-password --skip-saved-password)
             if ((!has_profile)); then
                 flags+=(--list -v -k)
             fi

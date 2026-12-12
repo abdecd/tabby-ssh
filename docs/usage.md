@@ -44,7 +44,7 @@ $env:TSSH_WINDOWS_ASKPASS = '1'
 Remove-Item Env:TSSH_WINDOWS_ASKPASS
 ```
 
-Native Windows validation is pending. To test locally, use a test account and a known host key. Use `--no-password` with either command to skip the saved password and use OpenSSH authentication directly.
+Native Windows validation is pending. To test locally, use a test account and a known host key. Use `--skip-saved-password` with either command to skip the saved password and use OpenSSH authentication directly.
 
 ## Compatibility
 

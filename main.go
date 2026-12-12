@@ -42,7 +42,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 	fs.BoolVar(show, "pw", false, "alias for --show-password")
 	validate := fs.Bool("v", false, "validate and cache the Tabby Vault unlock passphrase without connecting")
 	forget := fs.Bool("k", false, "clear the cached Tabby Vault passphrase without connecting")
-	noPassword := fs.Bool("no-password", false, "do not use a saved SSH password")
+	skipSavedPassword := fs.Bool("skip-saved-password", false, "do not use a saved SSH password")
 	path := fs.String("config", "", "use a specific Tabby config.yaml")
 	fs.Usage = func() { printUsage(stderr) }
 	options, profilesArgs := splitArgs(args)
@@ -53,8 +53,8 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		return 2
 	}
 	standalone := *list || *validate || *forget
-	if (*list && *validate) || (*forget && (*list || *validate)) || (*show && *noPassword) ||
-		(standalone && (len(profilesArgs) != 0 || *show || *noPassword)) ||
+	if (*list && *validate) || (*forget && (*list || *validate)) || (*show && *skipSavedPassword) ||
+		(standalone && (len(profilesArgs) != 0 || *show || *skipSavedPassword)) ||
 		(!standalone && (len(profilesArgs) != 1 || profilesArgs[0] == "")) {
 		fs.Usage()
 		return 2
@@ -105,7 +105,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 		}
 		defer func() { _ = outputTerminal.Close() }()
 	}
-	useSavedPassword := !*list && !*noPassword && (*show || sshAskpassEnabled())
+	useSavedPassword := !*list && !*skipSavedPassword && (*show || sshAskpassEnabled())
 	load := tabby.Load
 	if useSavedPassword {
 		load = tabby.LoadForPassword
@@ -171,7 +171,7 @@ func run(args []string, stdin *os.File, stdout, stderr io.Writer, launch func([]
 			}
 			if autoErr == nil {
 				if code == 255 {
-					_, _ = fmt.Fprintln(stderr, "tssh: automatic login failed; for manual authentication, retry with --no-password")
+					_, _ = fmt.Fprintln(stderr, "tssh: automatic login failed. Use --skip-saved-password only to authenticate without the saved Tabby password.")
 				}
 				return code
 			}
@@ -210,21 +210,23 @@ func splitArgs(args []string) (options, profiles []string) {
 	return options, profiles
 }
 
+const commonOptionsHelp = `  --config PATH          Use a different Tabby config
+  --skip-saved-password  Ignore the saved password; OpenSSH may prompt
+
+TSSH_CACHE_TTL: Vault cache duration (default 30m; e.g. 45s, 1h30m; 0 disables)`
+
 func printUsage(w io.Writer) {
-	_, _ = fmt.Fprintln(w, `Usage:
-  tssh [--config PATH] --list
-  tssh [--config PATH] [--no-password] [--] PROFILE
-  tssh [--config PATH] --pw [--] PROFILE
-  tssh [--config PATH] -v
-  tssh [--config PATH] -k
+	_, _ = fmt.Fprintln(w, `Usage: tssh [options] [--] PROFILE
 
---pw (alias: --show-password) displays the saved SSH password in the terminal.
--v validates and caches the Tabby Vault unlock passphrase without connecting.
--k clears the cached Vault passphrase for the selected config.
-TSSH_CACHE_TTL sets the cache lifetime (default: 30m; 0 bypasses the cache).
-Options can also follow PROFILE, unless they follow the -- separator.
+  tssh "Build server"    Connect using the saved password when available
+  tssh --list            List profiles
+  tssh -v                Unlock the Vault or refresh its cache
+  tssh -k                Clear the Vault cache
 
-To transfer files, see tscp --help.`)
+Options:
+  --pw, --show-password  Show the saved password instead of connecting
+`+commonOptionsHelp+`
+File transfers: tscp -h`)
 }
 
 func parseCacheTTL(value string) (time.Duration, error) {

@@ -59,7 +59,7 @@ func TestSCPRun(t *testing.T) {
 		}
 		return 23, nil
 	}
-	code := runSCP([]string{"src", "--profile", "Build server", "--config", file, "dst", "--no-password"}, nil, &diagnostics, launch, noSCPPassword(t))
+	code := runSCP([]string{"src", "--profile", "Build server", "--config", file, "dst", "--skip-saved-password"}, nil, &diagnostics, launch, noSCPPassword(t))
 	if code != 23 || !called {
 		t.Fatalf("code=%d called=%v diagnostic=%s", code, called, diagnostics.String())
 	}
@@ -103,9 +103,9 @@ profiles:
 		wantMsg    string
 	}{
 		{name: "automatic"},
-		{name: "failed transfer is not retried", autoCode: 1, wantCode: 1, wantMsg: "--no-password"},
+		{name: "failed transfer is not retried", autoCode: 1, wantCode: 1, wantMsg: "--skip-saved-password"},
 		{name: "unsupported client", autoErr: errSSHAskpassUnsupported, wantManual: true, wantCode: 23, wantMsg: "automatic password entry unavailable"},
-		{name: "opt out", args: []string{"--no-password"}, wantManual: true, wantCode: 23},
+		{name: "opt out", args: []string{"--skip-saved-password"}, wantManual: true, wantCode: 23},
 		{name: "Windows without experimental switch", windowsOff: true, wantManual: true, wantCode: 23},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

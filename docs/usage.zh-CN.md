@@ -44,7 +44,7 @@ $env:TSSH_WINDOWS_ASKPASS = '1'
 Remove-Item Env:TSSH_WINDOWS_ASKPASS
 ```
 
-尚待 Windows 实机验证。本地试用时，建议使用测试账号和已核对的主机密钥。要跳过保存的密码、改用 OpenSSH 的正常认证流程，可加 `--no-password`。
+尚待 Windows 实机验证。本地试用时，建议使用测试账号和已核对的主机密钥。要跳过保存的密码、改用 OpenSSH 的正常认证流程，可加 `--skip-saved-password`。
 
 ## 兼容性
 

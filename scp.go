@@ -24,9 +24,19 @@ func runSCP(args []string, stdin *os.File, stderr io.Writer, launch func([]strin
 	config := fs.String("config", "", "Tabby config.yaml")
 	download := fs.Bool("download", false, "copy from remote to local")
 	recursive := fs.Bool("r", false, "copy directories recursively")
-	noPassword := fs.Bool("no-password", false, "do not use a saved SSH password")
+	skipSavedPassword := fs.Bool("skip-saved-password", false, "do not use a saved SSH password")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "Usage: tscp --profile NAME [--config PATH] [--download] [-r] [--no-password] [--] SOURCE DESTINATION")
+		_, _ = fmt.Fprintln(stderr, `Usage: tscp --profile NAME [options] [--] SOURCE DESTINATION
+
+  tscp --profile "Build server" file.txt /tmp/file.txt
+  tscp --profile "Build server" --download /tmp/file.txt file.txt
+
+Uploads by default. Uses the saved password when available.
+
+Options:
+  --download             Copy from remote to local
+  -r                     Copy directories recursively
+`+commonOptionsHelp)
 	}
 	// Permit options around operands, while keeping -- a literal separator.
 	var opts, paths []string
@@ -77,7 +87,7 @@ func runSCP(args []string, stdin *os.File, stderr io.Writer, launch func([]strin
 		_, _ = fmt.Fprintln(stderr, "tscp:", err)
 		return 2
 	}
-	useSavedPassword := !*noPassword && sshAskpassEnabled()
+	useSavedPassword := !*skipSavedPassword && sshAskpassEnabled()
 	load := tabby.Load
 	var passphrase []byte
 	defer func() { clear(passphrase) }()
@@ -123,7 +133,7 @@ func runSCP(args []string, stdin *os.File, stderr io.Writer, launch func([]strin
 			clear(password)
 			if autoErr == nil {
 				if code != 0 {
-					_, _ = fmt.Fprintln(stderr, "tscp: transfer failed; for manual authentication, retry with --no-password")
+					_, _ = fmt.Fprintln(stderr, "tscp: transfer failed. Use --skip-saved-password only to authenticate without the saved Tabby password.")
 				}
 				return code
 			}

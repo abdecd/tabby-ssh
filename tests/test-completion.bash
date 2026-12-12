@@ -67,14 +67,14 @@ expect_reply '--pw' Team : dev --p
 expect_reply '-v' '-v'
 expect_reply '-k' '-k'
 expect_reply 'Build\ server' --pw Bu
-expect_reply '--no-password' '--no-p'
+expect_reply '--skip-saved-password' '--skip-s'
 expect_reply 'Build\ server' --show-password Bu
-expect_reply 'Build\ server' --no-password Bu
+expect_reply 'Build\ server' --skip-saved-password Bu
 expect_reply 'dev' --show-password Team : d
 expect_reply '-edge' --show-password -- -e
 expect_reply 'Alternate\ host' --show-password --config = "\"$config\"" A
-expect_reply 'Alternate\ host' --config "\"$config\"" --no-password A
-expect_reply 'Build\ server' --no-password = true Bu
+expect_reply 'Alternate\ host' --config "\"$config\"" --skip-saved-password A
+expect_reply 'Build\ server' --skip-saved-password = true Bu
 COMP_WORDS=(tssh --list '')
 COMP_CWORD=2
 _tssh_completion

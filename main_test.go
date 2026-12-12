@@ -55,7 +55,7 @@ func TestListAndConnect(t *testing.T) {
 		t.Fatalf("ambiguous selector exit %d: %s", code, diagnostics.String())
 	}
 	called := false
-	if code := run([]string{"Build server", "--no-password", "--config", path}, nil, &out, &diagnostics, func(args []string) (int, error) {
+	if code := run([]string{"Build server", "--skip-saved-password", "--config", path}, nil, &out, &diagnostics, func(args []string) (int, error) {
 		called = true
 		want := []string{"-o", "HostName=build.example.test", "-p", "2222", "-l", "builder", "--", "build.example.test"}
 		if !reflect.DeepEqual(args, want) {
@@ -211,8 +211,8 @@ func TestValidateUnlockCLI(t *testing.T) {
 		{[]string{"dev", "-k"}, 2, "Usage:"},
 		{[]string{"dev", "-v"}, 2, "Usage:"},
 		{[]string{"-v", "--pw"}, 2, "Usage:"},
-		{[]string{"-v", "--no-password"}, 2, "Usage:"},
-		{[]string{"dev", "--pw", "--no-password"}, 2, "Usage:"},
+		{[]string{"-v", "--skip-saved-password"}, 2, "Usage:"},
+		{[]string{"dev", "--pw", "--skip-saved-password"}, 2, "Usage:"},
 		{[]string{"dev", "--config"}, 2, "needs an argument"},
 	} {
 		var out, errOut bytes.Buffer
