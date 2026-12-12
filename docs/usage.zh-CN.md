@@ -4,7 +4,12 @@
 
 ## 打包与 Bash 补全
 
-`tssh` 使用 OpenSSH。编译需要 Go 1.24+；以下构建目标使用 GNU Make：
+从仓库根目录构建需要 Go 1.24+。将生成的两个命令放到 `PATH` 中：
+
+- **Linux / macOS**：运行 `go build -o tssh .`，再用 `ln -s tssh tscp` 创建符号链接。
+- **Windows（PowerShell）**：运行 `go build -o tssh.exe .`，再用 `Copy-Item tssh.exe tscp.exe` 复制一份。
+
+也可以用 GNU Make 打包：
 
 - **Arch Linux**：安装 `base-devel` 和包依赖后，在 `x86_64` 或 `aarch64` 系统上以普通用户运行 `make arch`。
 - **Debian / Ubuntu**：安装 `dpkg-deb`（由 `dpkg` 提供）后，运行 `make deb` 构建 `amd64` 和 `arm64` 两种包，也可用 `make deb-amd64` 或 `make deb-arm64` 单独构建。
@@ -24,8 +29,14 @@
 
 `--list` 把连接名写到标准输出，不写入命令历史，但终端滚动记录和会话日志可能保留它。手动输入或补全为命令参数的连接名则可能进入命令历史。
 
+## 文件传输
+
+`tscp --profile NAME [--config PATH] [-r] [--download] 源 目标` 默认从本地上传到远端。`--download` 表示从远端下载到本地，`-r` 递归复制目录。远端路径只接受字母、数字和 `/`、`.`、`_`、`-`。
+
 ## Vault 与密码
 
+- `tssh` 和 `tscp` 默认尝试使用保存的密码。只有想忽略该密码时才加 `--skip-saved-password`，此时 OpenSSH 仍可能提示输入密码。
+- `TSSH_CACHE_TTL` 默认值为 `30m`。非零值必须带时间单位，例如 `45s`、`2h` 或 `1h30m`。
 - 支持整份配置加密，也支持单独的凭据 Vault（Vault v1）。解锁口令不回显，`tssh` 不写入磁盘或系统钥匙串。同一系统用户下的其他进程可能访问内存缓存。
 - `tssh -v` 不连接 SSH 主机，只验证口令并刷新缓存时长。普通读取和 Tab 补全不续期。`TSSH_CACHE_TTL=5m tssh -v` 可应用新的时长；仅改设置不会缩短旧缓存。设为 `0` 时，`-v` 只验证，不读写缓存，补全也无法列出整份加密配置里的连接名。
 - `tssh -k --config /path/to/config.yaml` 清除指定配置的缓存。没有缓存也算成功，不会断开 SSH 或删除已保存的密码。
@@ -44,7 +55,7 @@ $env:TSSH_WINDOWS_ASKPASS = '1'
 Remove-Item Env:TSSH_WINDOWS_ASKPASS
 ```
 
-尚待 Windows 实机验证。本地试用时，建议使用测试账号和已核对的主机密钥。要跳过保存的密码、改用 OpenSSH 的正常认证流程，可加 `--skip-saved-password`。
+尚待 Windows 实机验证。本地试用时，建议使用测试账号和已核对的主机密钥。
 
 ## 兼容性
 

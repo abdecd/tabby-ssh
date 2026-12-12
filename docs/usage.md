@@ -4,7 +4,12 @@
 
 ## Build and Bash completion
 
-`tssh` uses OpenSSH. Building requires Go 1.24+; the targets below use GNU Make:
+Build from the repository root with Go 1.24+ and put both commands on `PATH`:
+
+- **Linux / macOS:** run `go build -o tssh .`, then create a symlink with `ln -s tssh tscp`.
+- **Windows (PowerShell):** run `go build -o tssh.exe .`, then `Copy-Item tssh.exe tscp.exe`.
+
+To build packages with GNU Make:
 
 - **Arch Linux:** install `base-devel` and the package dependencies. Run `make arch` as a regular user on an `x86_64` or `aarch64` system.
 - **Debian / Ubuntu:** install `dpkg-deb` (provided by `dpkg`). Run `make deb` to build both `amd64` and `arm64`; use `make deb-amd64` or `make deb-arm64` for just one.
@@ -24,8 +29,14 @@ Use `tssh --config /path/to/config.yaml --list` to select a file or `TABBY_CONFI
 
 `--list` writes profile names to stdout, not shell history. The terminal or session logs can still capture them. A profile name typed or completed as a command argument may enter shell history.
 
+## File transfers
+
+`tscp --profile NAME [--config PATH] [-r] [--download] SOURCE DESTINATION` uploads from local to remote by default. Use `--download` to copy from remote to local and `-r` to copy directories recursively. Remote paths accept only letters, digits, `/`, `.`, `_`, and `-`.
+
 ## Vault and passwords
 
+- `tssh` and `tscp` try saved passwords by default where supported. Use `--skip-saved-password` only to ignore the saved password. OpenSSH may still prompt for one.
+- `TSSH_CACHE_TTL` defaults to `30m`. Nonzero values require time units, such as `45s`, `2h`, or `1h30m`.
 - Both fully encrypted configurations and separate credentials vaults are supported (Vault v1). The unlock prompt does not echo the passphrase, and `tssh` never writes it to disk or a system keyring. The in-memory cache is not protected from other processes running as the same OS user.
 - `tssh -v` validates without contacting any SSH host and refreshes the TTL. Ordinary reads, including completion, do not refresh it. `TSSH_CACHE_TTL=5m tssh -v` applies a new TTL; just changing the setting does not shorten an existing entry. With `TSSH_CACHE_TTL=0`, `-v` validates without reading or writing the cache, and completion cannot list fully encrypted profiles.
 - `tssh -k --config /path/to/config.yaml` clears the entry for that file. An absent entry is not an error. This does not disconnect SSH sessions or delete saved passwords.
@@ -44,7 +55,7 @@ $env:TSSH_WINDOWS_ASKPASS = '1'
 Remove-Item Env:TSSH_WINDOWS_ASKPASS
 ```
 
-Native Windows validation is pending. To test locally, use a test account and a known host key. Use `--skip-saved-password` with either command to skip the saved password and use OpenSSH authentication directly.
+Native Windows validation is pending. To test locally, use a test account and a known host key.
 
 ## Compatibility
 
